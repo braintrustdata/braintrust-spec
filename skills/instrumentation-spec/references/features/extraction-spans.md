@@ -55,11 +55,11 @@ Preserve returned answer order and preserve list and forecast element order.
 
 | `type` | `value` | Additional result fields to retain when returned |
 | --- | --- | --- |
-| `text` | String or `null` | `guess`, `span`, `p_null`, `confidence` |
-| `number` | Number or `null` | `guess`, `p_null`, `confidence` |
-| `date`, `time`, `datetime` | Provider's ISO string or `null` | `guess`, `p_null`, `confidence` |
-| `duration` | Number or `null` | `unit`, `guess`, `p_null`, `confidence` |
-| `list` | Array of values of the requested element type | `spans`, `confidence` |
+| `text` | String or `null` | `guess`, `span`, `source`, `p_null`, `confidence` |
+| `number` | Number or `null` | `guess`, `source`, `p_null`, `confidence` |
+| `date`, `time`, `datetime` | Provider's ISO string or `null` | `guess`, `source`, `p_null`, `confidence` |
+| `duration` | Number or `null` | `unit`, `guess`, `source`, `p_null`, `confidence` |
+| `list` | Array of values of the requested element type or `null` | `spans`, `items`, `p_null`, `confidence` |
 | `estimate` | Predicted number or date | `mean`, `median`, `p10`, `p90`, `p_below`, `p_above`, `quantiles` |
 | `forecast` | Ordered array of predicted values | `mean`, `median`, `p10`, `p90`, `p_below`, `p_above`, `quantiles`, `steps` |
 
@@ -93,10 +93,28 @@ Consumers MUST use the provider's documented offset units and endpoint conventio
 If truncation, image processing, or unavailable offset semantics leave the source ambiguous, retain the ranges for inspection without highlighting an assumed source.
 Instrumentation MUST NOT enable `return_state_text` or alter the provider request to obtain missing context.
 
-## Images and attachments
+### Structured source references
 
-Apply the shared [attachment contract](attachments.md) to inline media in the extraction payload, including nested state and `input.images`.
-Replace images with attachment references at their original locations, preserving image order and surrounding data.
+Adapters MUST retain a returned `source` as `{ "type": "text", "part": <index>, "start": <offset>, "end": <offset> }` or `{ "type": "file", "part": <index> }` when the provider uses these semantics.
+`part` is a zero-based index into the ordered state parts; a string state is part zero.
+Text ranges refer to the selected text part, and file references identify the selected file without a text range.
+Preserve `part: 0` and `start: 0`.
+Do not flatten these references into `span` or `spans`, because that loses the part and source type.
+Do not fabricate legacy ranges from a structured reference, or structured references from legacy ranges.
+
+List answers MAY contain `items`, an ordered array of objects with optional `confidence` and `source` properties.
+Instrumentation MUST preserve each item's position relative to `value`, including empty objects, zero confidence, and explicit null properties.
+Do not sort or filter items, average their confidence, or use answer-level confidence as a substitute for missing item confidence.
+
+Source references apply to the captured state.
+Attachment conversion MUST preserve state part order and the location of each file part.
+If a customizer removes or reorders state parts, update or remove affected references without restoring redacted input.
+An unresolved reference MUST NOT cause instrumentation to fetch a file, guess a source, or fail the application call.
+
+## Images, PDFs, and attachments
+
+Apply the shared [attachment contract](attachments.md) to inline media in the extraction payload, including nested state, image and PDF file parts, and `input.images`.
+Replace inline media with attachment references at their original locations, preserving part order, media types, and surrounding data.
 Keep existing attachment references and remote URLs without fetching them solely for logging.
 
 Conversion changes only the logged payload and runs after [span customizers](span-customizers.md), so redacted media is not uploaded.
@@ -128,6 +146,48 @@ Retain any returned partial answers using the same allowlist without filling in 
 A null value, empty list, or `truncated: true` does not by itself indicate a failed call.
 Unexpected JSON-representable values in allowed fields MUST NOT make instrumentation throw into application code, silently repair results, or discard the entire span.
 The capture contract does not authorize extra provider requests, retries, or validation of application inputs.
+
+## Structured source example
+
+This example shows the canonical payload after converting field and answer maps.
+Confidence and source values are illustrative returned values; instrumentation does not compute them.
+This example uses zero-based text offsets with an exclusive end; consumers must use the actual provider's documented offset convention.
+
+```json
+{
+  "span_attributes": { "type": "extraction" },
+  "metadata": { "provider": "example-provider", "model": "example-model" },
+  "input": {
+    "state": "Order A-42. Contacts: Jo, Li.",
+    "fields": [
+      { "id": "order", "type": "text", "instructions": "Order identifier" },
+      { "id": "contacts", "type": "list", "items": "text" },
+      { "id": "tracking", "type": "text" }
+    ]
+  },
+  "output": {
+    "answers": [
+      {
+        "id": "order",
+        "type": "text",
+        "value": "A-42",
+        "confidence": 0.99,
+        "source": { "type": "text", "part": 0, "start": 6, "end": 10 }
+      },
+      {
+        "id": "contacts",
+        "type": "list",
+        "value": ["Jo", "Li"],
+        "items": [
+          { "confidence": 0.95, "source": { "type": "text", "part": 0, "start": 21, "end": 23 } },
+          { "confidence": 0, "source": { "type": "text", "part": 0, "start": 25, "end": 27 } }
+        ]
+      },
+      { "id": "tracking", "type": "text", "value": null }
+    ]
+  }
+}
+```
 
 ## Example
 
@@ -191,6 +251,11 @@ SDK implementations SHOULD cover these scenarios:
 | Reported zero output tokens versus absent usage | Preserve reported zero; omit unavailable metrics. |
 | Provider failure with partial answers | Capture the error and available answers without synthesizing missing results. |
 | Generative chat call asked to extract JSON | Retain the existing completion API contract and `llm` span type. |
+| List items with different confidence and sources | Preserve item order and individual properties, including zero and missing confidence. |
+| Null list versus empty list | Preserve the returned value without substituting one for the other. |
+| Text source in a later state part with non-ASCII text | Preserve the part index and the provider's documented offset convention; do not flatten state. |
+| Image or PDF file source | Preserve the file part reference and use shared attachment handling for inline bytes. |
+| Customizer removes or reorders a source part | Update or remove affected references without restoring redacted input. |
 
 # SDK support
 
@@ -199,6 +264,22 @@ id: extraction-spans
 name: Extraction spans
 category: Tracing
 support:
+  structured-source-references:
+    dotnet: "unknown"
+    go: "unknown"
+    java: "unknown"
+    js: "unknown"
+    python: "unknown"
+    ruby: "unknown"
+    rust: "unknown"
+  list-item-confidence:
+    dotnet: "unknown"
+    go: "unknown"
+    java: "unknown"
+    js: "unknown"
+    python: "unknown"
+    ruby: "unknown"
+    rust: "unknown"
   extraction-span-type:
     dotnet: "no"
     go: "no"
