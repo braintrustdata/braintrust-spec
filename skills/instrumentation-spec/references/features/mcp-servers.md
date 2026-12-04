@@ -86,7 +86,7 @@ Use the standard semantic-convention keys as flat keys within Braintrust `metada
 | `mcp.resource.uri` | MUST when applicable | The resource URI for reads, subscriptions, unsubscriptions, or resource-update notifications. |
 | `mcp.protocol.version` | SHOULD when known | The MCP version used by the operation, from request metadata or negotiated protocol state. |
 | `jsonrpc.protocol.version` | SHOULD when not `2.0` | The JSON-RPC version, distinct from the MCP version. |
-| `rpc.response.status_code` | MUST on JSON-RPC error responses | String representation of the response's error code. |
+| `rpc.status_code` | MUST on JSON-RPC error responses | String representation of the response's error code. |
 | `error.type` | MUST if and only if the operation fails | Low-cardinality error classification, as specified below. |
 | `network.transport` | SHOULD when known | Underlying transport, such as `pipe` for stdio or `tcp` / `quic` for HTTP. |
 | `network.protocol.name` | SHOULD when applicable | Lowercase application protocol, such as `http` or `websocket`. |
@@ -168,7 +168,7 @@ Instrumentation failures MUST NOT prevent or retry handler execution, change its
 
 A failed operation MUST populate the span's top-level `error` field and `metadata["error.type"]`, except for cancellation as specified below.
 OTel spans SHOULD set status `ERROR` for these failures and leave status `UNSET` for successful operations and non-error outcomes.
-When a JSON-RPC error response is available, always record its code as a string in `rpc.response.status_code`, without copying arbitrary error `data`.
+When a JSON-RPC error response is available, always record its code as a string in `rpc.status_code`, without copying arbitrary error `data`.
 
 Follow OTel's server-side classification: `-32700` (parse error), `-32600` (invalid request), `-32601` (method not found), `-32602` (invalid params), and `-32002` (resource not found) are caller errors and SHOULD NOT mark the server span as failed.
 For these responses, omit the top-level `error` and `error.type` and leave OTel status `UNSET`, unless an independent server failure occurred.
@@ -183,7 +183,7 @@ Propagate the original failure unchanged.
 Do not fabricate an `output` when no result was returned.
 
 A tool result with `isError: true` MUST populate `error` and set `error.type = "tool_error"`, even when the JSON-RPC call succeeds.
-Do not invent a `rpc.response.status_code` for a successful JSON-RPC result.
+Do not invent a `rpc.status_code` for a successful JSON-RPC result.
 Use the result's text content as the error message when content capture is enabled and text is available; otherwise use a descriptive fallback such as `Tool returned an error result`.
 When content capture is enabled, keep the captured result in `output`, including `isError` and any partial content.
 Do not throw an exception merely because a tool returned an error result.
@@ -251,7 +251,7 @@ SDK implementations SHOULD cover:
 - Nested work uses the request span as its parent, including across asynchronous boundaries and concurrent requests.
 - Repeated instrumentation produces no duplicates, while separate requests produce distinct spans, including reused IDs and equal IDs on different connections.
 - Server failures set `error`, `error.type`, and OTel status `ERROR`; returned tool errors use `tool_error` without a fabricated response status code.
-- JSON-RPC caller errors, including unknown methods and invalid arguments, record `rpc.response.status_code` without marking the server span as failed; internal errors such as `-32603` do mark it as failed.
+- JSON-RPC caller errors, including unknown methods and invalid arguments, record `rpc.status_code` without marking the server span as failed; internal errors such as `-32603` do mark it as failed.
 - Cancellation sets `mcp.cancelled` without an error or OTel error status for cancellation alone; ignored or late cancellations do not change completed outcomes, and notification-processing spans remain distinct.
 - Cancellation, connection closure, and response races end affected spans at most once and release pending state.
 - Allowlisted protocol `_meta` fields are translated while unknown keys and raw `_meta` are omitted; structured application data and content order are preserved.
