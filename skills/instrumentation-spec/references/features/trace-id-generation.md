@@ -113,7 +113,7 @@ SDKs generate a trace id only for a new trace. When a span continues an existing
 SDKs MUST test that:
 
 - Each trace id generated for a new trace matches `^[0-9a-f]{12}7[89ab][0-9a-f]{18}$`, and its decoded timestamp falls between the times read before and after generation.
-- With an OpenTelemetry `TraceIdRatioBased` sampler at ratio 0.1, the sampled share of at least 10,000 new traces is within 0.08 to 0.12. SDKs whose tracer provider is not OpenTelemetry MAY instead check that the low 32 bits fall below `2^32 / 10` in 8% to 12% of ids.
+- With an OpenTelemetry `TraceIdRatioBased` sampler at ratio 0.1, the sampled share of at least 10,000 new traces is within 0.08 to 0.12. SDKs whose tracer provider is not OpenTelemetry MAY instead check that the low 64 bits, read as an unsigned integer, fall below `2^64 / 10` in 8% to 12% of ids. Reading hex characters 17–24 as an unsigned 32-bit integer and comparing it with `2^32 / 10` is equivalent. The check MUST include bits 63–62, where a standard UUIDv7 puts its variant bits.
 - A child span and a span started from an inbound `traceparent` keep the parent's trace id unchanged.
 
 # SDK support
