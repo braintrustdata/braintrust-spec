@@ -172,6 +172,7 @@ Application logs follow [Application logging](features/application-logging.md). 
 Spans form a tree (technically a DAG) within a trace:
 
 - All spans in a trace share the same `root_span_id`
+- A new trace gets a UUIDv7 `root_span_id`, as specified in [Trace ID generation](features/trace-id-generation.md)
 - A span's parent is identified by `span_parents` (an array, typically with one element)
 - Root spans have an empty `span_parents` array
 
