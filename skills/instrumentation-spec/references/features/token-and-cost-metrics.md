@@ -4,17 +4,20 @@ This spec defines the token and cost fields Braintrust SDKs must emit for LLM sp
 
 ## Span identity
 
-Every LLM span MUST include:
+LLM spans use these identity fields:
 
 | Field | Type | Required | Semantics |
 | --- | --- | --- | --- |
 | `span_attributes.type` | string | MUST | Set to `"llm"` for model-call spans. |
 | `metadata.model` | string | MUST | The resolved model identifier for the call, preferably the model string returned by the provider. |
 | `metadata.provider` | string | MUST | The provider, gateway, or reseller whose pricing applies to the call. |
+| `metadata.api_host` | string | SHOULD when known | Lowercase ASCII hostname of the provider API endpoint called (for example, `"api.openai.com"` or `"api.anthropic.com"`), without scheme, port, or path. |
 
 `metadata.provider` is required even when a model name appears globally unique. Resellers and gateways can sell the same model at different prices, and provider is the minimum field needed to attribute cost to the pricing surface actually used.
 
-When the backend computes estimated cost from registry pricing, it looks up the model using `metadata.model` and selects non-standard tier prices using `metadata.provider`. SDKs MUST emit `metadata.requested_service_tier` and `metadata.served_service_tier` when available, as specified in [Service tiers](service-tiers.md). If the exact applicable price is known to the SDK but is not representable by registry pricing, emit `metrics.estimated_cost`.
+`metadata.api_host` identifies the provider endpoint hostname that served the call so endpoint-scoped catalog prices (for example, `api.openai.com`, `api.anthropic.com`, or `eu.api.anthropic.com`) can be matched. Extract the hostname from the effective request base URL (or the provider's default endpoint when known), normalize it to lowercase ASCII, and omit any scheme, port, path, or credentials. Omit `metadata.api_host` when no valid hostname is available; do not emit a full URL or fabricate a value.
+
+When the backend computes estimated cost from registry pricing, it looks up the model using `metadata.model`, selects provider/tier rates using `metadata.provider`, and matches endpoint-scoped rates against `metadata.api_host`. SDKs MUST emit `metadata.requested_service_tier` and `metadata.served_service_tier` when available, as specified in [Service tiers](service-tiers.md). If the exact applicable price is known to the SDK but is not representable by registry pricing, emit `metrics.estimated_cost`.
 
 ## Canonical metrics
 
@@ -66,7 +69,8 @@ Braintrust can only compute or display an insight when the required data is pres
 | --- | --- | --- |
 | Identify LLM spans | `span_attributes.type = "llm"` | Without this, token/cost fields may not appear in LLM-specific views or aggregations. |
 | Attribute model usage | `metadata.model`, `metadata.provider` | Model alone is insufficient for reseller or gateway pricing attribution. |
-| Attribute service-tier pricing | `metadata.model`, `metadata.provider`, `metadata.requested_service_tier` when specified, `metadata.served_service_tier` when reported | A requested non-standard tier does not prove the served tier. See [Service-tier pricing](#service-tier-pricing) for missing-tier and missing-price behavior. |
+| Attribute service-tier pricing | `metadata.model`, `metadata.provider`, `metadata.requested_service_tier` when specified, `metadata.served_service_tier` when reported, `metadata.api_host` when known | A requested non-standard tier does not prove the served tier. See [Service-tier pricing](#service-tier-pricing) for missing-tier, endpoint-matching, and missing-price behavior. |
+| Attribute endpoint-scoped pricing | `metadata.model`, `metadata.provider`, `metadata.api_host` | Rates scoped to `endpoints` require an exact `metadata.api_host` match. Missing or non-matching hosts leave `flex`/`batch` tiers unpriced and fall back to top-level standard prices for other tiers. |
 | Prompt/completion token totals | `metrics.prompt_tokens`, `metrics.completion_tokens` | If one side is missing, only partial usage is known. |
 | Total tokens | `metrics.tokens`, or both `metrics.prompt_tokens` and `metrics.completion_tokens` | SDKs SHOULD emit `tokens` when the provider reports a total; otherwise compute it only when both parts are known. |
 | Cache-read usage and savings | `metrics.prompt_cached_tokens`, `metrics.prompt_tokens`, `metadata.model`, `metadata.provider` | If cache-read tokens are missing, cost falls back to treating all prompt tokens as uncached for cache-read purposes. |
@@ -101,6 +105,7 @@ Before applying the token cost formula, the backend selects rates using `metadat
 - If both tier fields are absent, standard pricing applies for backward compatibility. If only the requested tier is present, standard pricing applies only when that value is one of the standard aliases above.
 - For models with a `pricing` section, a missing served tier after a non-standard or `auto` request, or an unrecognized served tier, produces an unknown cost (`null`).
 - Recognized non-standard tiers (`flex`, `batch`, and `priority`) require matching provider/tier rates. A missing provider, missing tier rates, date-bounded rates, conflicting prices among rates matching the prompt length, or missing rates for a used token category produces an unknown cost.
+- Rates with an `endpoints` condition require `metadata.api_host` to be present and exactly equal to one of the listed endpoint strings. When `metadata.api_host` is missing or does not match, cheaper tiers (`flex`, `batch`) return an unknown cost (`null`) rather than over-estimating, while `standard` and other tiers (`fast`, `priority`, etc.) fall back to the model's top-level flat prices. Rates without an `endpoints` condition match regardless of `metadata.api_host`.
 - Models without a `pricing` section retain legacy standard pricing regardless of tier metadata. This fallback does not prove that standard processing served the call.
 - An explicit finite `metrics.estimated_cost` still takes precedence, after scorer exclusion. SDKs MUST NOT populate it from an assumed served tier.
 
@@ -179,7 +184,8 @@ All rates are per million tokens. Under legacy standard pricing, cache-read and 
   },
   "metadata": {
     "model": "claude-sonnet-4-6",
-    "provider": "anthropic"
+    "provider": "anthropic",
+    "api_host": "api.anthropic.com"
   },
   "metrics": {
     "prompt_tokens": 2100,
@@ -239,4 +245,12 @@ support:
     python: "yes"
     ruby: "yes"
     rust: "partial"
+  api-host: # New metadata field; release support has not been assessed.
+    dotnet: "unknown"
+    go: "unknown"
+    java: "unknown"
+    js: "unknown"
+    python: "unknown"
+    ruby: "unknown"
+    rust: "unknown"
 ```
