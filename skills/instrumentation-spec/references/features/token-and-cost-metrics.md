@@ -203,7 +203,7 @@ support:
     dotnet: "no"
     go: "no"
     java: "no"
-    js: "no"
+    js: "yes"
     python: "unknown"
     ruby: "no"
     rust: "no"
