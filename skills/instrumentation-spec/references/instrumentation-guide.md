@@ -879,8 +879,7 @@ and the `tool_call_id` of the resulting tool result message (see
 formats, use the equivalent identifier (for example, the Anthropic `tool_use`
 block `id`). This lets consumers correlate each tool span with the tool call
 that requested it. Instrumentation MUST NOT synthesize or guess the value; omit
-the field when the identifier is unknown. `tool_call_id` is span metadata and
-MUST NOT be written to `span_attributes`.
+the field when the identifier is unknown.
 
 Tool spans SHOULD emit `metadata.tool_approval` when the integration can
 reliably determine whether the tool interaction was approved or denied. Failed
