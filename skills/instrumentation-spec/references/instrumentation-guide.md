@@ -872,7 +872,7 @@ Each tool execution MUST produce a child `tool` span with:
 Tool spans SHOULD emit `metadata.tool_call_id` (string) when the framework
 exposes the model-issued identifier of the tool call being executed. When
 present, the value MUST equal the `id` of the corresponding tool call in the
-parent LLM span's output (see
+output of the LLM span that requested it (see
 [Tool calls in completion API output](#tool-calls-in-completion-api-output))
 and the `tool_call_id` of the resulting tool result message (see
 [Tool result messages](#tool-result-messages-multi-turn)). For provider-native
