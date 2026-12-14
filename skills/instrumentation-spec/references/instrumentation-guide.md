@@ -869,6 +869,19 @@ Each tool execution MUST produce a child `tool` span with:
 - **Input**: The arguments the model provided for the tool call
 - **Output**: The return value of the tool execution
 
+Tool spans SHOULD emit `metadata.tool_call_id` (string) when the framework
+exposes the model-issued identifier of the tool call being executed. When
+present, the value MUST equal the `id` of the corresponding tool call in the
+parent LLM span's output (see
+[Tool calls in completion API output](#tool-calls-in-completion-api-output))
+and the `tool_call_id` of the resulting tool result message (see
+[Tool result messages](#tool-result-messages-multi-turn)). For provider-native
+formats, use the equivalent identifier (for example, the Anthropic `tool_use`
+block `id`). This lets consumers correlate each tool span with the tool call
+that requested it. Instrumentation MUST NOT synthesize or guess the value; omit
+the field when the identifier is unknown. `tool_call_id` is span metadata and
+MUST NOT be written to `span_attributes`.
+
 Tool spans SHOULD emit `metadata.tool_approval` when the integration can
 reliably determine whether the tool interaction was approved or denied. Failed
 tool calls are represented by a non-null top-level `error` value. See
@@ -899,9 +912,11 @@ task  "generateText"                          input: [{role: "user", content: "W
 │
 ├── tool  "get_weather"                        input: {location: "Paris, France"}
 │                                             output: {temperature: 18, unit: "celsius"}
+│                                             metadata: {tool_call_id: "call_paris"}
 │
 ├── tool  "get_weather"                        input: {location: "Tokyo, Japan"}
 │                                             output: {temperature: 25, unit: "celsius"}
+│                                             metadata: {tool_call_id: "call_tokyo"}
 │
 └── llm  "Chat Completion"                    input: [{role: "user", content: "What's the weather..."},
                                                       {role: "assistant", tool_calls: [...]},
