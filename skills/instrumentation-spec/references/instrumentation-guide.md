@@ -812,6 +812,8 @@ Instrumentation MAY include the following common LLM request configuration field
 
 Instrumentation MUST emit `metadata.requested_service_tier` when the effective request specifies a service tier and `metadata.served_service_tier` when the provider reports the tier that served the response. These are independent string fields; SDKs MUST NOT infer the served tier from the request. See [Service tiers](features/service-tiers.md) for provider mappings, streaming behavior, omission rules, and native/OTel payloads.
 
+Instrumentation SHOULD emit `metadata.api_host` when the effective provider endpoint hostname is known: the lowercase ASCII hostname without scheme, port, or path (for example, `"api.openai.com"`). Omit it when no valid host is available. See [Token and cost metrics](features/token-and-cost-metrics.md#span-identity) for endpoint-scoped pricing rules.
+
 An integration MAY also include JSON-serializable, domain-specific metadata that is useful to users, but it MUST enumerate every captured field in an explicit integration-level allowlist. Instrumentation MUST select allowlisted fields individually and MUST NOT copy or spread arbitrary request configuration or provider metadata into span metadata.
 
 Tool-related metadata fields are specified in [Available tool definitions](#available-tool-definitions). Prompt provenance metadata fields are specified in [Prompt metadata](#prompt-metadata). Other metadata fields MUST be defined by this guide or an integration-specific allowlist before SDKs emit them.
