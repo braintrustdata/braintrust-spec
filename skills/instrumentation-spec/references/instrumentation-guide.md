@@ -210,7 +210,11 @@ The `context` field is an object containing textual information about the code a
 | `span_origin.environment.ci.run_id`   | string optional | CI provider's pipeline or workflow run identifier                                                      |
 | `span_origin.environment.ci.run_url`  | string optional | URL of the CI pipeline or workflow run                                                                   |
 | `span_origin.environment.ci.run_attempt` | string optional | Attempt of the CI run, when reruns share a run identifier                                            |
-| `span_origin.environment.ci.job_id`   | string optional | CI provider's job identifier within the pipeline or workflow                                           |
+| `span_origin.environment.ci.job_id`   | string optional | Provider's identifier for a job execution                                                               |
+| `span_origin.environment.ci.job_key`  | string optional | Identifier of a job definition within the pipeline or workflow                                          |
+| `span_origin.environment.ci.job_name` | string optional | Human-readable job name                                                                                 |
+| `span_origin.environment.ci.job_url`  | string optional | URL of the job execution                                                                                |
+| `span_origin.environment.ci.job_attempt` | string optional | One-based attempt number of the job                                                                 |
 
 Braintrust-created spans MUST also include span-origin provenance. Omit fields whose values are unknown.
 
@@ -233,7 +237,7 @@ Braintrust-created spans MUST also include span-origin provenance. Omit fields w
         "run_id": "123456789",
         "run_url": "https://github.com/example/project/actions/runs/123456789",
         "run_attempt": "2",
-        "job_id": "test"
+        "job_key": "test"
       }
     }
   }
