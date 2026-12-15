@@ -361,7 +361,7 @@ category: Multimodal
 support:
   multimodal-api-surfaces:
     dotnet: "no"
-    go: "no"
+    go: "partial"
     java: "partial"
     js: "partial"
     python: "partial"

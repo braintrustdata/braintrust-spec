@@ -246,11 +246,11 @@ support:
     ruby: "yes"
     rust: "partial"
   api-host: # New metadata field; release support has not been assessed.
-    dotnet: "unknown"
-    go: "unknown"
-    java: "unknown"
-    js: "unknown"
+    dotnet: "no"
+    go: "no"
+    java: "no"
+    js: "no"
     python: "unknown"
-    ruby: "unknown"
-    rust: "unknown"
+    ruby: "no"
+    rust: "no"
 ```

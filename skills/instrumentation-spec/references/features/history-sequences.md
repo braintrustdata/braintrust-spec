@@ -176,11 +176,11 @@ name: History snapshots and deltas
 category: Tracing
 support:
   sequence-history-reporting:
-    dotnet: "unknown"
-    go: "unknown"
+    dotnet: "partial"
+    go: "partial"
     java: "unknown"
-    js: "unknown"
+    js: "partial"
     python: "unknown"
-    ruby: "unknown"
+    ruby: "partial"
     rust: "unknown"
 ```
