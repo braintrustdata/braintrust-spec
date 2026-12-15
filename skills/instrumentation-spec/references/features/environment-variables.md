@@ -228,6 +228,58 @@ Reliable CI signals include `GITHUB_ACTIONS`, `GITLAB_CI`, `CIRCLECI`,
 `TRAVIS`, and `BITBUCKET_BUILD_NUMBER`. If no provider-specific signal is
 present but `CI` is truthy, SDKs may emit type `ci` and name `ci`.
 
+When a provider-specific CI environment is detected, SDKs SHOULD include
+available run and job details in `context.span_origin.environment.ci`:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `run_id` | string | Provider's pipeline or workflow run identifier, within its provider-defined scope. |
+| `run_url` | string | URL for locating the pipeline or workflow run. |
+| `run_attempt` | string | One-based attempt number of the pipeline or workflow run. |
+| `job_id` | string | Provider's identifier for a job execution, within its provider-defined scope. |
+| `job_key` | string | Identifier for a job definition within the pipeline or workflow; it may be shared by matrix executions. |
+| `job_name` | string | Human-readable job name. |
+| `job_url` | string | URL for locating the job execution. |
+| `job_attempt` | string | One-based attempt number of the job, separate from the run attempt. |
+
+All fields are optional. Omit missing or blank values and omit `ci` when no
+fields are known. Do not infer these values from generic `CI` alone. Explicit
+caller-supplied environment objects take precedence as a whole, including an
+explicit null/none that disables detection. When the environment is resolved
+from the Braintrust type/name overrides, do not combine it with ambient CI
+details. Preserve explicitly supplied `context.span_origin.environment` as
+specified by the instrumentation guide.
+
+Attempts are decimal strings starting at `1`. When a provider exposes a
+zero-based retry count, add one; omit an attempt if it is unavailable or
+cannot be interpreted. Never treat a job retry count as a run attempt. A job
+definition key is not a job execution ID. For CI systems whose unit is called a
+step rather than a job, the step may supply the job fields when it is the
+execution containing the span.
+
+For [GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/variables), when `GITHUB_ACTIONS` is nonblank and provider detection
+selects `github_actions`, map `GITHUB_RUN_ID` to `run_id`,
+`GITHUB_RUN_ATTEMPT` to `run_attempt`, and `GITHUB_JOB` to `job_key`. Construct
+`run_url` as `{GITHUB_SERVER_URL}/{GITHUB_REPOSITORY}/actions/runs/{GITHUB_RUN_ID}`
+only when all three values are present and nonblank. GitHub's job ID identifies
+the workflow job definition and may be shared by matrix executions; it is not
+a job execution ID. Values are process environment values, not dotenv settings.
+
+The following examples illustrate how other providers' documented process
+values fit this model. Fields not shown are omitted unless independently known;
+the table does not require SDKs to implement each provider mapping.
+
+| Provider | Run fields | Job fields |
+| --- | --- | --- |
+| [GitLab CI](https://docs.gitlab.com/ci/variables/predefined_variables/) | `run_id`: `CI_PIPELINE_ID`; `run_url`: `CI_PIPELINE_URL` | `job_id`: `CI_JOB_ID`; `job_name`: `CI_JOB_NAME`; `job_url`: `CI_JOB_URL`; `job_attempt`: `CI_JOB_RETRY_COUNT` + 1 when available |
+| [CircleCI](https://circleci.com/docs/reference/variables/) | `run_id`: `CIRCLE_WORKFLOW_ID` | `job_id`: `CIRCLE_WORKFLOW_JOB_ID`; `job_name`: `CIRCLE_JOB`; `job_url`: `CIRCLE_BUILD_URL` |
+| [Buildkite](https://buildkite.com/docs/pipelines/configure/environment-variables) | `run_id`: `BUILDKITE_BUILD_ID`; `run_url`: `BUILDKITE_BUILD_URL` | `job_id`: `BUILDKITE_JOB_ID`; `job_name`: `BUILDKITE_LABEL`; `job_attempt`: `BUILDKITE_RETRY_COUNT` + 1 |
+| [Jenkins](https://www.jenkins.io/doc/book/pipeline/jenkinsfile/) | `run_id`: `BUILD_ID`; `run_url`: `BUILD_URL` | `job_key`: `JOB_NAME` |
+| [Azure Pipelines](https://learn.microsoft.com/en-us/azure/devops/pipelines/build/variables?view=azure-devops) | `run_id`: `BUILD_BUILDID` | `job_id`: `SYSTEM_JOBID`; `job_key`: `SYSTEM_JOBNAME`; `job_name`: `SYSTEM_JOBDISPLAYNAME`; `job_attempt`: `SYSTEM_JOBATTEMPT` |
+| [TeamCity](https://www.jetbrains.com/help/teamcity/predefined-build-parameters.html) | `run_id`: `BUILD_NUMBER`; `run_url`: `BUILD_URL` | No job-level values are assumed. |
+| [Travis CI](https://docs.travis-ci.com/user/environment-variables/) | `run_id`: `TRAVIS_BUILD_ID`; `run_url`: `TRAVIS_BUILD_WEB_URL` | `job_id`: `TRAVIS_JOB_ID`; `job_name`: `TRAVIS_JOB_NAME`; `job_url`: `TRAVIS_JOB_WEB_URL` |
+| [Bitbucket Pipelines](https://support.atlassian.com/bitbucket-cloud/docs/variables-and-secrets/) | `run_id`: `BITBUCKET_PIPELINE_UUID` | `job_id`: `BITBUCKET_STEP_UUID`; `job_attempt`: `BITBUCKET_STEP_RUN_NUMBER` |
+
 Reliable server/platform signals include `VERCEL`, `NETLIFY`,
 `AWS_LAMBDA_FUNCTION_NAME`, Lambda-specific `AWS_EXECUTION_ENV` values such as
 `AWS_Lambda_*`, `K_SERVICE`, `FUNCTION_TARGET`, `KUBERNETES_SERVICE_HOST`,
@@ -336,6 +388,12 @@ SDK tests should cover these cases:
 | Constructor/setup runs with no immediate API key                                    | Setup succeeds if the SDK defers credential use                          |
 | Export/login/flush later needs a key and `.env.braintrust` key exists               | Operation waits for discovery and uses file key                          |
 | Export/login/flush later needs a key and no key exists                              | Operation fails with missing API key                                     |
+| GitHub Actions run and job variables are present                                    | CI provenance contains the available run and job fields                 |
+| A GitHub Actions run URL component is missing or blank                              | The run URL is omitted; other known fields are retained                  |
+| An explicit environment or Braintrust environment override is set                   | Ambient CI run and job details are not added                             |
+| Only generic `CI` is present                                                        | No provider-specific run or job details are inferred                     |
+| A job has a zero-based retry count                                                  | `job_attempt` is one greater; `run_attempt` is unchanged                 |
+| Only a job definition key is available                                              | `job_key` is set; no job execution ID is invented                        |
 
 # SDK support
 
@@ -352,4 +410,12 @@ support:
     python: "yes"
     ruby: "partial"
     rust: "yes"
+  ci-run-provenance:
+    dotnet: "unknown"
+    go: "unknown"
+    java: "unknown"
+    js: "unknown"
+    python: "unknown"
+    ruby: "unknown"
+    rust: "unknown"
 ```
