@@ -207,6 +207,10 @@ The `context` field is an object containing textual information about the code a
 | `span_origin.instrumentation.version` | string optional | Version of the module, package, plugin, or OTel instrumentation scope that created the span, when known |
 | `span_origin.environment.type`        | string optional | Operating environment type where the span was captured: `ci`, `server`, or `local`                      |
 | `span_origin.environment.name`        | string optional | Normalized operating environment name, such as `github_actions`, `vercel`, or `development`             |
+| `span_origin.environment.ci.run_id`   | string optional | CI provider's pipeline or workflow run identifier                                                      |
+| `span_origin.environment.ci.run_url`  | string optional | URL of the CI pipeline or workflow run                                                                   |
+| `span_origin.environment.ci.run_attempt` | string optional | Attempt of the CI run, when reruns share a run identifier                                            |
+| `span_origin.environment.ci.job_id`   | string optional | CI provider's job identifier within the pipeline or workflow                                           |
 
 Braintrust-created spans MUST also include span-origin provenance. Omit fields whose values are unknown.
 
@@ -224,7 +228,13 @@ Braintrust-created spans MUST also include span-origin provenance. Omit fields w
     },
     "environment": {
       "type": "ci",
-      "name": "github_actions"
+      "name": "github_actions",
+      "ci": {
+        "run_id": "123456789",
+        "run_url": "https://github.com/example/project/actions/runs/123456789",
+        "run_attempt": "2",
+        "job_id": "test"
+      }
     }
   }
 }
@@ -241,6 +251,8 @@ Braintrust-maintained SDKs, plugins, services, and exporters SHOULD use stable `
 `context.span_origin.instrumentation.version` is an optional string identifying the version of that instrumentation. It is distinct from the top-level `context.span_origin.version`, which identifies the emitting SDK, integration, service, or exporter. Include the instrumentation version when known; otherwise omit it.
 
 `context.span_origin.environment` identifies the operating environment where the span was captured. The `type` field SHOULD be one of `ci`, `server`, or `local`; SDK type definitions SHOULD allow future string values. The `name` field is optional and SHOULD be a normalized lower-snake-case label. Explicit `type` and `name` values are independent; if only one is supplied, SDKs SHOULD preserve that field and omit the unknown field. Emit this object only when the value comes from an explicit override or a reliable positive signal; do not infer `local` from the absence of CI or server signals. Gateway identity belongs in `context.span_origin.name`, not in `context.span_origin.environment.type`.
+
+When CI is detected, SDKs SHOULD include available run and job details in the optional `environment.ci` object as described in [Span origin environment](features/environment-variables.md#span-origin-environment). These fields are strings and are omitted when unknown. A run ID or job ID may only be unique within its provider's scope; use the run URL when available to locate the run.
 
 When SDKs and Braintrust-internal emitters resolve `context.span_origin.environment`, they SHOULD apply this precedence:
 

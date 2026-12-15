@@ -228,6 +228,32 @@ Reliable CI signals include `GITHUB_ACTIONS`, `GITLAB_CI`, `CIRCLECI`,
 `TRAVIS`, and `BITBUCKET_BUILD_NUMBER`. If no provider-specific signal is
 present but `CI` is truthy, SDKs may emit type `ci` and name `ci`.
 
+When a provider-specific CI environment is detected, SDKs SHOULD include
+available run and job details in `context.span_origin.environment.ci`:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `run_id` | string | Provider's pipeline or workflow run identifier, within its provider-defined scope. |
+| `run_url` | string | URL for locating the pipeline or workflow run. |
+| `run_attempt` | string | Attempt identifier when a rerun retains the same run ID. |
+| `job_id` | string | Provider's job identifier within the run; it need not uniquely identify a matrix job execution. |
+
+All fields are optional. Omit missing or blank values and omit `ci` when no
+fields are known. Do not infer these values from generic `CI` alone. Explicit
+caller-supplied environment objects take precedence as a whole, including an
+explicit null/none that disables detection. When the environment is resolved
+from the Braintrust type/name overrides, do not combine it with ambient CI
+details. Preserve explicitly supplied `context.span_origin.environment` as
+specified by the instrumentation guide.
+
+For [GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/variables), when `GITHUB_ACTIONS` is nonblank and provider detection
+selects `github_actions`, map `GITHUB_RUN_ID` to `run_id`,
+`GITHUB_RUN_ATTEMPT` to `run_attempt`, and `GITHUB_JOB` to `job_id`. Construct
+`run_url` as `{GITHUB_SERVER_URL}/{GITHUB_REPOSITORY}/actions/runs/{GITHUB_RUN_ID}`
+only when all three values are present and nonblank. GitHub's job ID identifies
+the workflow job definition and may be shared by matrix executions; it is not
+a job execution ID. Values are process environment values, not dotenv settings.
+
 Reliable server/platform signals include `VERCEL`, `NETLIFY`,
 `AWS_LAMBDA_FUNCTION_NAME`, Lambda-specific `AWS_EXECUTION_ENV` values such as
 `AWS_Lambda_*`, `K_SERVICE`, `FUNCTION_TARGET`, `KUBERNETES_SERVICE_HOST`,
@@ -336,6 +362,10 @@ SDK tests should cover these cases:
 | Constructor/setup runs with no immediate API key                                    | Setup succeeds if the SDK defers credential use                          |
 | Export/login/flush later needs a key and `.env.braintrust` key exists               | Operation waits for discovery and uses file key                          |
 | Export/login/flush later needs a key and no key exists                              | Operation fails with missing API key                                     |
+| GitHub Actions run and job variables are present                                    | CI provenance contains the available run and job fields                 |
+| A GitHub Actions run URL component is missing or blank                              | The run URL is omitted; other known fields are retained                  |
+| An explicit environment or Braintrust environment override is set                   | Ambient CI run and job details are not added                             |
+| Only generic `CI` is present                                                        | No provider-specific run or job details are inferred                     |
 
 # SDK support
 
@@ -352,4 +382,12 @@ support:
     python: "yes"
     ruby: "partial"
     rust: "yes"
+  ci-run-provenance:
+    dotnet: "unknown"
+    go: "unknown"
+    java: "unknown"
+    js: "unknown"
+    python: "unknown"
+    ruby: "unknown"
+    rust: "unknown"
 ```
