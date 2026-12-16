@@ -1462,7 +1462,7 @@ support:
     dotnet: "no"
     go: "no"
     java: "no"
-    js: "no"
+    js: "partial"
     python: "unknown"
     ruby: "no"
     rust: "no"
@@ -1534,7 +1534,7 @@ support:
     dotnet: "no"
     go: "no"
     java: "no"
-    js: "no"
+    js: "partial"
     python: "unknown"
     ruby: "no"
     rust: "no"
@@ -1558,7 +1558,7 @@ support:
     dotnet: "no"
     go: "no"
     java: "no"
-    js: "no" # Framework inference suppresses provider instrumentation.
+    js: "yes" # Framework inference suppresses provider instrumentation.
     python: "partial" # LLM/STT client delegation exists; Pipecat lacks TTS provider-parent context.
     ruby: "no"
     rust: "no"
@@ -1566,7 +1566,7 @@ support:
     dotnet: "no"
     go: "no"
     java: "no"
-    js: "no" # No separate framework fallback llm child.
+    js: "partial" # No separate framework fallback llm child.
     python: "partial" # LiveKit uses unprefixed LLM request / Realtime request; no STT/TTS fallback.
     ruby: "no"
     rust: "no"
