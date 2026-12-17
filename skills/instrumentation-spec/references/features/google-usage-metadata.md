@@ -35,14 +35,16 @@ Retain returned thought parts in output, including their thought marker and retu
 Map Interactions `usage` as follows:
 
 ```text
-prompt_tokens = total_input_tokens
+prompt_tokens = total_input_tokens + total_tool_use_tokens
 completion_tokens = total_output_tokens + total_thought_tokens
 completion_reasoning_tokens = total_thought_tokens
 tokens = total_tokens
 prompt_cached_tokens = total_cached_tokens
 ```
 
-Do not emit `total_tool_use_tokens` as a `tool_use_tokens` metric. If captured, store it as `metadata.total_tool_use_tokens`.
+- `total_input_tokens` excludes tool-use prompt tokens. Built-in tools such as code execution and tool search report them in `total_tool_use_tokens`, the counterpart of GenerateContent's `toolUsePromptTokenCount`.
+- Tool-use prompt tokens are part of `prompt_tokens`; do not emit `total_tool_use_tokens` as a `tool_use_tokens` metric. If captured, also store the raw count as `metadata.total_tool_use_tokens`.
+- The GenerateContent rules for preserving the provider total, zero values, missing components, and subsets also apply, including `tokens = prompt_tokens + completion_tokens` when all component counts are reported.
 
 ## Modality details
 
