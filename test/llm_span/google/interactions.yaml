@@ -7,7 +7,8 @@ requests:
     input: What is the capital of France?
 expected_brainstore_spans:
   - # total_output_tokens excludes thoughts, so completion must add
-    # total_thought_tokens. total_tool_use_tokens must not become a metric.
+    # total_thought_tokens. total_input_tokens excludes total_tool_use_tokens,
+    # so prompt must add it; total_tool_use_tokens must not become a metric.
     metrics: !fn is_google_usage_metadata_normalized
     metadata:
       model: !starts_with gemini-3.8-flash
