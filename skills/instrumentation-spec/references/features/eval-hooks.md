@@ -24,7 +24,7 @@ The SDK MUST call and await callbacks in registration order within each stage. C
 | `after_row` | Once per started trial, after scoring or an earlier failure, before closing its span and reporting completion. | Attempt every callback. Fail the trial if it was successful and preserve any scores it already produced. |
 | `after_eval` | Once after started trials and their cleanup settle, before reporting completion. Also runs if `before_eval` failed. | Attempt every callback. Fail the eval if it was successful. |
 
-Errors in `before_task` or the readiness stage MUST prevent scorers, classifiers, and fallback score handlers from running for that trial. Existing handlers still apply to task and scorer errors. SDKs MUST report the failing stage and cause, keeping the original error primary if cleanup also fails. The eval's existing row failure policy controls whether other rows continue. On cancellation, SDKs MUST stop waits and ordinary stages and attempt cleanup for started scopes within the shutdown budget.
+Errors in `before_task` or the readiness stage MUST prevent scorers, classifiers, and fallback score handlers from running for that trial. Existing handlers still apply to task and scorer errors. SDKs MUST report the failing stage and cause, keeping the original error primary if cleanup also fails. The eval's existing row failure policy controls whether other rows continue. If the SDK receives a cancellation request, it MUST stop starting work and attempt cleanup for started scopes within the shutdown budget.
 
 ### Callback context
 
@@ -35,7 +35,7 @@ type Completion = void | Promise<void>;
 type EvalContext = Readonly<{
   name: string;
   parameters?: ResolvedParameters;
-  cancellation: CancellationSignal;
+  cancellation?: CancellationSignal;
 }>;
 type RowContext = EvalContext & Readonly<{
   input: unknown;
@@ -58,6 +58,7 @@ type EvalLifecycleHook = {
 - The row context is separate from the task hooks object. After the task succeeds, the SDK MUST expose the effective expected value, metadata, and tags, including updates made through the task API. Metadata and tags default to empty. Expected is optional.
 - `output` is present after a successful task, including when the value is null. `RowOutcome` carries any available output, scores, classifications, and error. `EvalOutcome` carries available row results or summary and the run error.
 - Where supported, the SDK MUST supply resolved parameters and a zero-based trial index, including for a single trial.
+- SDKs that expose eval cancellation MUST make it available to hooks through the context or the language's existing cancellation mechanism. SDKs without eval cancellation MAY omit the field.
 - `span` is the row span or the SDK's no-op span. `trace` is scoped to the row's root and storage destination. It is null when a reader is unavailable. Server-side waits MUST support the SDK's traced destinations, including Playground logs if the SDK ships remote waits.
 
 ### Flush
@@ -68,7 +69,9 @@ The SDK MUST use the trial's active exporters, including any eval-owned OpenTele
 
 ## Wait helpers
 
-Waits are opt-in and run inside `before_score`. SDKs MAY ship them independently or provide lifecycle hooks that call them. Each accepts `timeout_seconds` (default 30) and `poll_interval_seconds` (default 0.25). Durations MUST be finite and positive. Poll immediately, then wait between attempts. Reads, retries, and sleeps MUST share one monotonic deadline capped by the row or eval deadline. Cancellation MUST interrupt the wait.
+Waits are opt-in and run inside `before_score`. SDKs MAY ship them independently or provide lifecycle hooks that call them. Each accepts `timeout_seconds` (default 30) and `poll_interval_seconds` (default 0.25). Durations MUST be finite and positive. Poll immediately, then wait between attempts. Reads, retries, and sleeps MUST share one monotonic deadline capped by any earlier row or eval deadline.
+
+SDKs MUST enforce the deadline even without cancellation support. On cancellation, interrupt reads and sleeps where supported. If a read cannot be interrupted, bound it by the remaining timeout and discard its result when it returns. The SDK MUST NOT start another attempt or dispatch scoring after cancellation or timeout.
 
 Invalid options, missing required capabilities or trace identity, explicit authorization failures, and permanent read errors MUST fail immediately. Transient errors MAY be retried. A timeout MUST report the helper, trace identity when available, and last usable observation if any.
 
@@ -132,6 +135,10 @@ When a trial uses a wait with hosted scoring, the SDK MUST obtain hosted preflig
 
 ### Python
 
+Both `Eval` and `EvalAsync` MUST accept the same `lifecycle_hooks` argument and forward it to the shared evaluator. Both MUST support `def` and `async def` hooks. Run synchronous hooks off the event loop with the active tracing context, and await each hook before advancing to the next phase.
+
+`await EvalAsync(...)` MUST wait for row and eval cleanup before returning its result. Cancelling the awaiting task, setting `cancel_event`, or reaching the eval timeout MUST stop the run through the existing cancellation path. Propagate the entry point's cancellation or timeout after cleanup. An already-running synchronous hook can only stop cooperatively. The SDK MUST prevent it from advancing to scoring and keep its context valid until it exits.
+
 ```python
 class WaitForApp(EvalLifecycleHook):
     async def before_score(self, ctx):
@@ -139,6 +146,10 @@ class WaitForApp(EvalLifecycleHook):
 
 Eval("search", data=data, task=task, scores=[score],
      lifecycle_hooks=[WaitForApp()])
+
+# In an async caller:
+result = await EvalAsync("search", data=data, task=task, scores=[score],
+                         lifecycle_hooks=[WaitForApp()])
 ```
 
 The base class provides default no-ops. The SDK awaits async methods and supports regular synchronous methods.
@@ -242,6 +253,7 @@ SDKs MUST test each supported capability through the normal eval entry point and
 
 - Register two hook objects. Verify stage and registration order, omitted methods, synchronous and asynchronous completion where supported, resolved context, and isolated concurrent trials.
 - Fail each hook and the flush. Verify cleanup, cancellation, error precedence, and score preservation after cleanup errors. Assert that readiness failures invoke no scorer, classifier, or fallback score handler.
+- In Python, run the same hooks through `Eval` and `EvalAsync` and verify the same order and outcome. In an active event loop, verify a synchronous hook does not block unrelated async work. Cancel an awaited `EvalAsync` inside `before_score` and verify cleanup, cancellation propagation, and no scorer dispatch.
 - Hold an external OTLP child span until the task returns. Verify no scorer starts until the span arrives, then verify the hosted scorer sees it and scores once. Hold the batch past the deadline and verify a row error with no score. Repeat with the eval's own export held to test the flush.
 - Prime a stale cache. Verify fresh span discovery, filter and count behavior, idle resets on changes and failed reads, and handling of incomplete pagination.
 - Publish a span before uploading its attachment. Verify the attachment wait stays pending, then verify the hosted scorer reads the file after upload. Test multiple references, late discovery, duplicates, `done` with a missing object, upload errors, and a local probe that succeeds while hosted access fails.
