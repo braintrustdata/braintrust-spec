@@ -4,7 +4,7 @@
 
 In SDK-923, a Playground eval task called an external app and returned before that app exported its spans. The hosted trace scorer read an incomplete trace and persisted a zero. The reproduction and persisted score come from the issue description and have not been verified by running an eval. The issue describes a five-second OpenTelemetry batch export delay. The external app's exporter version and effective delay are unverified. There are two independent sources of staleness. Writers can still have buffered spans, and accepted writes may take time to become visible to a reader. That second delay has not been measured.
 
-The feature provides an ordered lifecycle API, an acknowledged flush of eval-owned spans, and opt-in readiness checks for traces with external writers. It covers local SDK evals and their Playground remote runners. Replacing task output, skipping rows or scorers, changing online scoring, and guaranteeing that an arbitrary external writer has finished are out of scope.
+The feature provides an ordered lifecycle API, an acknowledged flush of eval-owned spans, and opt-in readiness checks for trace data and the attachments it references. It covers local SDK evals and their Playground remote runners. Replacing task output, skipping rows or scorers, changing online scoring, and guaranteeing that an arbitrary external writer has finished are out of scope.
 
 ### Current behavior checked in source
 
@@ -74,7 +74,7 @@ For a successful logged trial the eval loop MUST finish the task span, enqueue t
 
 The flush MUST use the active eval exporter, including any eval-owned OpenTelemetry processor used for task spans. Flushing this process cannot drain an external app's processor. The row span stays open for later scoring. The SDK MUST NOT create a span automatically for `before_score`. Diagnostics emitted by the callbacks are outside the readiness target for that trial.
 
-## Trace waits
+## Readiness waits
 
 SDKs MAY ship the helpers independently. Each helper runs inside `before_score`. A hook MAY call them directly or use a built-in lifecycle hook that delegates to the same helper. The following signatures use seconds and an options object. All durations MUST be finite and positive. A pending read and all retries share the same monotonic deadline, capped by the row or eval deadline. Caller cancellation interrupts both reads and sleeps.
 
@@ -83,6 +83,8 @@ type WaitOptions = { timeoutSeconds?: number; pollIntervalSeconds?: number };
 waitForSpans(trace, { filter, minCount = 1, ...options }): Promise<Span[]>;
 waitForIdle(trace, { idleSeconds = 5, ...options } = {}): Promise<void>;
 waitForXact(rowContext, { receipts = [], ...options } = {}): Promise<void>;
+waitForAttachments(rowContext, { references, ...options }): Promise<AttachmentRef[]>;
+waitForAttachments(rowContext, { spanFilter, minCount = 1, ...options }): Promise<AttachmentRef[]>;
 ```
 
 All helpers default to a 30-second timeout and a 0.25-second poll interval. Poll immediately, then wait between attempts without exceeding the remaining budget. SDKs SHOULD jitter repeated polls under concurrency. Invalid options, missing required capabilities or trace identity, authorization failure and permanent read errors MUST fail immediately. SDKs MAY retry transient transport errors and unusable real-time responses until the deadline. Deadline expiry MUST raise a distinguishable trace-readiness timeout including the helper, trace identity, and last usable observation if available. A timeout or readiness error that reaches the eval stage follows the `before_score` failure rule.
@@ -91,9 +93,24 @@ All helpers default to a 30-second timeout and a 0.25-second poll interval. Poll
 - **`wait_for_idle`** MUST start its clock at the first usable, nonempty observation and reset it on any visible span addition, removal or revision. Compare complete snapshots over the same scope using stable span identity and a revision or canonical content fingerprint. A failed or unusable read breaks the observation window. Return once a fresh read confirms the snapshot stayed stable for at least `idle_seconds`. Idle is an observation heuristic. An external writer can still export afterward, even with an unchanged nonempty snapshot for the full window.
 - **`wait_for_xact`** MUST wait for the row's registered external and eval-owned receipts plus any explicitly supplied receipts to be covered by a usable trace read. It MUST reject a missing target or a receipt for an incompatible destination. On success it returns no value and records the satisfied requirements for downstream reads. Repeated successful calls accumulate requirements for that trial.
 
-Each attempt MUST query the server in real-time mode for the exact root and destination, bypassing local span buffers, cached spans or threads, and cached server responses that could hide a newer write. A usable response MUST cover the full relevant read scope with a consistent view. The first scoring read after a successful wait MUST also bypass any pre-wait cache or reuse a qualifying snapshot from the wait. A hosted scorer needs an independent read guarantee as described below. Incomplete pagination MUST NOT count as a stable snapshot or transaction proof.
+Each attempt that reads spans MUST query the server in real-time mode for the exact root and destination, bypassing local span buffers, cached spans or threads, and cached server responses that could hide a newer write. A usable response MUST cover the full relevant read scope with a consistent view. The first scoring read after a successful wait MUST also bypass any pre-wait cache or reuse a qualifying snapshot from the wait. A hosted scorer needs an independent read guarantee as described below. Incomplete pagination MUST NOT count as a stable snapshot or transaction proof.
 
-All three waits are opt-in. Playground MUST NOT automatically add an idle wait for trace scorers. A fixed delay taxes every trial and does not prove that the relevant writer finished. Online scoring keeps its current policy.
+All readiness waits are opt-in. Playground MUST NOT automatically add an idle wait for trace scorers. A fixed delay taxes every trial and does not prove that the relevant writer finished. Online scoring keeps its current policy.
+
+### Attachment readiness
+
+A span can be readable while the bytes behind its attachment reference are still uploading. A span match, idle observation, or write receipt covers trace data only. [The attachment upload protocol](attachments.md#upload-flow) uses a separate object upload and status report. For example, Python's background logger submits span batches before uploading their attachments. The platform's `GET /attachment` handler in `api-ts/src/attachment.ts` can infer `done` from a visible object and can also return a stored `done` status when the object check found nothing. Python and JS read status and download the object in separate steps. End-to-end timing across uploader and hosted scorer environments is unverified.
+
+`wait_for_attachments` MUST accept exactly one of these selectors.
+
+- **Explicit references.** Supply a nonempty list of Braintrust-managed attachment references, or native attachment values that resolve to those references. This covers attachments already known from task output, expected data, or an external app response. The helper MUST wait for every distinct key in the list and MAY work without a trace when the scorer has an authorized attachment reader.
+- **Trace references.** Supply a nonempty `span_filter` using the same filter contract as `wait_for_spans`, with a positive `min_count` defaulting to one. On each attempt, use a fresh trace read and collect valid Braintrust-managed references nested in matching spans' input and output. Deduplicate by authorized organization and attachment key. Succeed when one usable snapshot contains at least `min_count` distinct references and all references selected from that snapshot are readable. An empty snapshot, a matching span with no references, or a count below the threshold stays pending. Use explicit references when the scorer requires particular files.
+
+The helper returns the qualifying references, without file contents or download URLs, and records the requirement for the rest of the trial. With the trace selector it also records the qualifying span snapshot or equivalent read requirement. Use the common poll interval and 30-second timeout. One deadline covers discovery, metadata checks and download probes for the entire selection. Inline media already travels with the payload and does not count toward the selector. Arbitrary URLs and `external_attachment` references are outside the helper's managed-upload contract. The explicit selector MUST reject those references. The trace selector MUST ignore them.
+
+For each selected reference, the reader MUST use the normal authorized attachment resolver with fresh metadata. Pending status or a missing object for a valid, authorized reference is retryable within the deadline. A reported upload error, invalid reference, permanent read error or explicit authorization failure MUST fail the stage. A `done` status MUST be accompanied by a successful read probe through the scorer's download path, or a platform operation that independently verifies equivalent download access. A probe SHOULD request the first byte and close the response without consuming the rest. An expired signed URL MAY be refreshed within the deadline. A signed URL, producer-side upload acknowledgement, or drained uploader queue alone is insufficient. The helper MUST NOT fetch a URL supplied as an attachment by the caller. It MUST NOT log signed URLs or bytes in readiness diagnostics.
+
+For hosted scoring the preflight MUST resolve and probe the selected references with the hosted reader's effective access before any scorer or classifier runs. Carry reference identities and, for trace discovery, the qualifying trace requirement in reserved invocation metadata. The platform MUST validate the references in the invocation's organization and authorized row or trace scope. It MUST use fresh download authorization if the scorer later reads the object. A local probe cannot substitute for hosted preflight. The hosted preflight protocol remains a platform dependency. A successful check establishes readability at preflight time. Later deletion or revocation can still make a subsequent download fail.
 
 ## Write receipts and the hosted read
 
@@ -103,7 +120,7 @@ Conceptually a write receipt contains a transaction ID string and the authorized
 2. The task registers the external receipts on a proposed task-scoped `recordTraceWrite(receipt)` method, without changing its return value. SDKs with existing task hooks SHOULD expose the method there, and others MAY expose it through the active task context. The SDK MUST bind receipts to the current trial and validate the trace destination. Concurrent tasks MUST NOT share receipt state.
 3. The flush captures `xact_id` from each applicable successful `/logs3` batch and the HTTP OTLP header when the eval exporter uses that transport. It MUST associate receipts with all batches containing the required row records, including batches already acknowledged before the barrier. Treat IDs as opaque strings at SDK boundaries and keep all receipts unless the platform guarantees an ordering and reduction rule for the same destination. No-write responses require no receipt. If an applicable write has no usable receipt, a requested transaction wait MUST fail rather than silently drop that write.
 4. The SDK MUST give the hosted invocation its existing span parent and carry the successful transaction requirements in reserved invocation metadata, alongside the API-generated trace reference. The platform MUST bind and validate requirements against the authorized trace reference and preserve them through scorer invocation, hydration and preprocessing. Each server-side trace reader MUST use a qualifying snapshot or prove its own read satisfies those requirements before exposing the trace. For successful span and idle waits, the handoff MUST likewise protect the qualifying read, for example with a platform-issued snapshot reference or sufficient read requirements to reproduce the span predicate or preserve the observed revision. A client-side poll followed by an unconstrained hosted read is insufficient.
-5. When a readiness wait protects hosted scoring, the eval MUST obtain a qualifying scorer-side snapshot or read guarantee before dispatching *any* scorers or classifiers for that trial. This is a preflight with no scorer code or score writes. The SDK MUST carry its result to all applicable invocations. If preflight fails or times out, treat it as a `before_score` failure. An invocation MUST fail without writing a score if its readiness guarantee cannot be honored. Do not silently fall back to a stale read. The wire shape and snapshot or guarantee transport are platform dependencies and are not verified to exist.
+5. When a readiness wait protects hosted scoring, the eval MUST obtain a qualifying scorer-side snapshot, read guarantee, or attachment preflight as applicable before dispatching *any* scorers or classifiers for that trial. This preflight runs without scorer code or score writes. The SDK MUST carry its result to all applicable invocations. If preflight fails or times out, treat it as a `before_score` failure. An invocation MUST fail without writing a score if its readiness guarantee cannot be honored. Do not silently fall back to a stale read. The wire shape and snapshot or guarantee transport are platform dependencies and are not verified to exist.
 
 ### BTQL semantics and rollout
 
@@ -143,6 +160,14 @@ Eval("search", data=data, task=task, scores=[score],
 ```
 
 The base class provides default no-ops. The SDK awaits async methods and supports regular synchronous methods.
+
+For a scorer that reads files from the trace, the hook can wait for both discovery and download access in one call.
+
+```python
+class WaitForRecording(EvalLifecycleHook):
+    async def before_score(self, ctx):
+        await wait_for_attachments(ctx, span_filter={"name": "recording.export"})
+```
 
 ### JavaScript
 
@@ -237,6 +262,7 @@ SDKs claiming a capability MUST demonstrate its observable behavior through a no
 - Inject failures into each hook and the flush. Verify error reporting, cleanup order and primary error preservation, including cancellation during a wait. Assert that readiness failures create no scorer or classifier invocations, score rows or fallback zeros, including with Java and .NET task-failure policies.
 - Reproduce SDK-923 with a Playground task propagating its span parent to an external OTLP app. Hold the matching child span in the app's batch buffer until the task returns. Verify a baseline hosted read sees the incomplete trace and produces the test scorer's zero. Enable the readiness hook and release the batch while it is polling. Verify the hosted scorer sees the child and persists the expected nonzero score exactly once. Hold the batch past the deadline and verify terminal row error and absence of any score. Repeat with the eval's own queue held to prove that scoring also depends on its acknowledgement.
 - Prime a nonempty cache missing the child. Verify each helper uses fresh server reads and the scoring read can see qualifying data. Exercise filter and count behavior, idle reset on additions and revisions, partial pagination, and deadline and cancellation behavior. Demonstrate that idle alone can succeed before a later external export.
+- Publish the matching span and its attachment reference while holding the upload. Verify that span and transaction waits can already succeed while the attachment wait stays pending. Release the upload and verify the hosted scorer reads the expected bytes. Exercise explicit references from task output, trace discovery after a late span update, duplicate keys, and a selection with multiple files where only one upload completes. Test `done` with a missing object, upload errors, and a successful local probe with a denied hosted read. Verify that attachment readiness failures reach the row error channel without invoking scorers or writing fallback scores.
 - Test exact receipt propagation for split or concurrent batches, mismatched destinations, no-write responses and partial failures. Exercise compacted data and each real-time state. Make the eval-side reader fresh while the hosted reader is stale. Verify the handoff gates dispatch until the hosted path can honor the requirement and reports an error if it cannot. Repeat with large transaction IDs and an older runner or platform to detect precision loss and silent feature drops.
 
 The support block tracks the complete contracts above. Existing conditional flushes do not implement the shared acknowledged stage. The repository's compatibility catalog contains prototype values.
@@ -329,6 +355,14 @@ support:
     ruby: "no"
     rust: "unknown"
   wait-for-xact:
+    dotnet: "no"
+    go: "no"
+    java: "no"
+    js: "no"
+    python: "no"
+    ruby: "no"
+    rust: "unknown"
+  wait-for-attachments:
     dotnet: "no"
     go: "no"
     java: "no"
