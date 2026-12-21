@@ -22,8 +22,10 @@ prerelease suffix. For example, version 1.2.3 of the Python SDK sends
 - An SDK MUST respect an explicit caller-supplied `User-Agent`, regardless of
   header name casing. Caller-managed exporters and transports may control
   their own headers.
-- For OTLP/HTTP, the SDK SHOULD preserve the exporter’s existing identifier
-  alongside the Braintrust token. The order of the identifiers is unspecified.
+- For SDK-configured OTLP/HTTP, add the SDK product token using the exporter’s
+  product identifier option when available. The resulting header SHOULD retain
+  the exporter’s default `User-Agent` value. See the
+  [OpenTelemetry exporter specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/#user-agent).
 - If the runtime or exporter controls the header and cannot reliably send
   the token, keep the runtime or exporter default. This includes browsers that
   control their own `User-Agent`.
