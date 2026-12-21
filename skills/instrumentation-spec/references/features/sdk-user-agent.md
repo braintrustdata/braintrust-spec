@@ -2,9 +2,8 @@
 
 ## Product token
 
-The SDK MUST include `braintrust-sdk-<language>/<sdk-version>` in the HTTP
-`User-Agent` header by default. Use the language identifier `dotnet`, `go`,
-`java`, `javascript`, `python`, `ruby`, or `rust`.
+The SDK MUST include `<sdk-name>/<sdk-version>` in the HTTP `User-Agent`
+header by default.
 
 Use the version of the installed SDK package or module, including any prerelease
 suffix. For example, version 1.2.3 of the Python SDK sends
