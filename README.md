@@ -7,6 +7,7 @@ Contains:
 - `skills/instrumentation-spec/` — installable Braintrust instrumentation skill
   - `skills/instrumentation-spec/references/` — markdown specs and guidance
   - `skills/instrumentation-spec/references/features/` — feature-specific specs, designs, and API contracts
+  - [SDK HTTP User-Agent](skills/instrumentation-spec/references/features/sdk-user-agent.md) — SDK identification on requests to Braintrust
 - `test/` — yaml end-to-end test cases and assertions
 - `semconv/` — yaml cross-language constants such as envars and span attributes
 - `capabilities/` — SDK compatibility catalog configuration and generated CSV
