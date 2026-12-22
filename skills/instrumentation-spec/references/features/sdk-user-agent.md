@@ -6,8 +6,6 @@ The SDK MUST send `x-bt-user-agent: <sdk-name>/<sdk-version>` on requests
 in scope. The standard HTTP `User-Agent` keeps its normal transport or
 caller-configured value.
 
-HTTP header names are case-insensitive.
-
 The version MUST be the installed SDK package or module version, including any
 prerelease suffix. For example, version 1.2.3 of the Python SDK sends
 `x-bt-user-agent: braintrust-sdk-python/1.2.3`.
