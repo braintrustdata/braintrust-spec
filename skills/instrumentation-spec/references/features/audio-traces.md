@@ -34,6 +34,8 @@ session [S] : task                              0.0–5.0s
 │  audio.participants: caller-connection (type: user), agent-connection (type: agent)
 │  audio.speakers: speaker-1 (type: user)
 │  audio.segments: part-0 → call.ogg; session-input → channel 0, agent-output → channel 1
+│  audio.recording.status: "final"
+│  audio.recording.checksum: 3138899112
 │  audio.timeline.origin_unix_ms: shared session epoch
 │
 ├─ user_turn [UT1] : task                       1.0–2.5s
@@ -94,6 +96,8 @@ session [S] : task                              0.0–5.0s
 │  audio.participants: caller-connection (type: user), agent-connection (type: agent)
 │  audio.speakers: speaker-1 (type: user)
 │  audio.segments: part-0 → call.ogg; session-input → channel 0, agent-output → channel 1
+│  audio.recording.status: "final"
+│  audio.recording.checksum: 3138899112
 │  audio.timeline.origin_unix_ms: shared session epoch
 │
 ├─ user_speech [U1] : task                      1.0–2.0s
@@ -156,6 +160,8 @@ session [S] : task                              0.0–10.0s
 │  audio.participants: caller-connection (type: user), agent-connection (type: agent)
 │  audio.speakers: speaker-1 (type: user)
 │  audio.segments: part-0 → call.ogg; session-input → channel 0, agent-output → channel 1
+│  audio.recording.status: "final"
+│  audio.recording.checksum: 3138899112
 │  audio.timeline.origin_unix_ms: shared session epoch
 │
 ├─ llm_response [M1] : task                    0.5–4.0s
@@ -217,6 +223,8 @@ session [S] : task                              0.0–7.0s
 │  audio.schema.version: "3.2.0"
 │  audio.sources: session-input, agent-output
 │  audio.segments: part-0 → call.ogg; session-input → channel 0, agent-output → channel 1
+│  audio.recording.status: "final"
+│  audio.recording.checksum: 3138899112
 │  audio.timeline.origin_unix_ms: shared session epoch
 │
 ├─ pipecat.live [L1] : llm                      0.1–6.5s
@@ -270,6 +278,8 @@ session : task [1]
 │  metadata["audio.participants"]?: map<string, AudioParticipant>
 │  metadata["audio.speakers"]?: map<string, AudioSpeaker>
 │  metadata["audio.segments"]?: map<string, AudioSegment>
+│  metadata["audio.recording.status"]?: "final" | "empty" | "failed"
+│  metadata["audio.recording.checksum"]?: integer    when the status is "final"
 │  metadata["audio.timeline"]?: AudioTimeline
 │
 ├─ user_speech : task [0..n]
@@ -384,12 +394,14 @@ metadata["audio.sources"]?: map<string, AudioSource>
 metadata["audio.participants"]?: map<string, AudioParticipant>
 metadata["audio.speakers"]?: map<string, AudioSpeaker>
 metadata["audio.segments"]?: map<string, AudioSegment>
+metadata["audio.recording.status"]?: "final" | "empty" | "failed"
+metadata["audio.recording.checksum"]?: integer    when the status is "final"
 metadata["audio.timeline"]?: AudioTimeline
 ```
 
 **Example**
 
-A 75-second order-support call with two users sharing a microphone, captured as stereo Opus/Ogg. The first segment is uploaded; the final segment is still uploading.
+A 75-second order-support call with two users sharing a microphone, captured as stereo Opus/Ogg. The set of segments is final: `part-0` is uploaded and `part-1` is still uploading.
 
 ```js
 // Metadata on the session span; attachments live in its input.audio map.
@@ -437,6 +449,8 @@ A 75-second order-support call with two users sharing a microphone, captured as 
       attributes: { "opus.bitrate_bps": 64000 }
     }
   },
+  "audio.recording.status": "final",
+  "audio.recording.checksum": 2086692143,
   "audio.timeline": { origin_unix_ms: 1790000000000 }
 }
 ```
@@ -1339,6 +1353,8 @@ type Selection = {
 
 Segments are successive, non-overlapping pieces of one recording, each uploaded as an attachment on the owning session span. Each ready segment lists every output channel using contiguous, zero-based keys.
 
+Each map key is a segment ID: an opaque, case-sensitive string that identifies the segment for the life of the recording. IDs must be valid Unicode, without unpaired surrogates, so that they can be encoded as UTF-8.
+
 A channel lists source IDs represented at any point in the segment. Use an empty list when no source is identified.
 
 ```text
@@ -1420,24 +1436,175 @@ Format fields for PCM and Opus/Ogg segments (other segment fields omitted):
 
 #### Segment `state`
 
-Audio attachment uploads may complete asynchronously from the trace.
+Audio attachment uploads may complete asynchronously from the trace. A segment's state describes whether its attachment is available.
 
-As it does, the corresponding segment's state changes from `pending` to `ready` after its attachment uploads successfully, or to `omitted` with a reason if it will not be available. When a segment is omitted, retain its known start offset and duration.
+| State | Meaning | Required fields |
+| ----- | ------- | --------------- |
+| `pending` | The attachment is not yet available. | `start_offset_ms`, `duration_ms` |
+| `ready` | The attachment uploaded successfully. | `start_offset_ms`, `duration_ms`, `attachment`, `mime_type`, `encoding`, `channels`, and any [format fields](#segment-attributes) required for the encoding |
+| `omitted` | The attachment will not be available. | `reason`, `start_offset_ms`, and `duration_ms` when known |
 
-`ready` segments must include an attachment, MIME type, encoding, and channel mapping.
+- Wherever a segment appears as `ready` or `omitted`, its entry MUST contain every required field. For `ready`, the attachment that `attachment.ref` identifies MUST also be present on the session span.
+- Each segment's state is independent of other segments and of [`audio.recording.status`](#audiorecordingstatus). A segment may appear as `ready` or `omitted` without having appeared as `pending`.
 
 ```js
-// Add part-1 without resending previously logged segments.
+// On the session span: part-0 is available and part-1 is still uploading.
 {
-  id: sessionRowId,
-  _is_merge: true,
+  input: {
+    audio: {
+      "part-0": {
+        type: "braintrust_attachment",
+        content_type: "audio/ogg",
+        filename: "part-0.ogg",
+        key: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+      }
+    }
+  },
   metadata: {
     "audio.segments": {
+      "part-0": {
+        state: "ready",
+        start_offset_ms: 0,
+        duration_ms: 60000,
+        attachment: { ref: "/input/audio/part-0" },
+        mime_type: "audio/ogg",
+        encoding: "opus",
+        sample_rate_hz: 48000,
+        channels: {
+          "0": { sources: ["session-input"] },
+          "1": { sources: ["agent-output"] }
+        }
+      },
       "part-1": { state: "pending", start_offset_ms: 60000, duration_ms: 15000 }
     }
   }
 }
 ```
+
+### `audio.recording.status`
+
+The outcome of the recording. The value is terminal: once present, it does not change. Individual segment states may still change.
+
+```text
+metadata["audio.recording.status"]?: "final" | "empty" | "failed"
+```
+
+| Value | Meaning | Segments | Checksum |
+| ----- | ------- | -------- | -------- |
+| `final` | The set of segment IDs is fixed. Segments may be in any state, even if all are `omitted`. | One or more | Present |
+| `empty` | The recording completed normally without receiving any audio samples from its enabled sources. | None | Absent |
+| `failed` | A known technical failure or unintended loss of audio left the recording without segments, and privacy did not restrict it. | None | Absent |
+
+- A `final` recording MUST have at least one segment and an [`audio.recording.checksum`](#audiorecordingchecksum), whose value is also fixed. An `empty` or `failed` recording MUST NOT have segments or a checksum.
+- Every segment of the recording MUST have an entry in `audio.segments`, and the checksum MUST include its ID. This includes a segment whose audio is permanently unavailable for delivery: its state is `omitted`.
+- Silence is audio. A recording that received silent samples is not `empty`. Agent audio counts when it is played, so speech known to have been canceled before playback contributes none, but unconfirmed or failed playback is not a known cancellation.
+- `failed` includes a failure to start or capture, invalid PCM, and audio first received after a time limit. A recording with any segment is not `failed`, even if audio was lost.
+- When privacy restricts a recording that has no segments, both fields are absent. This applies even if audio was received and then discarded, or a technical failure also occurred. A recording with segments can still be `final`, and a status that is already present does not change.
+- A source deliberately left out of the recording is neither a loss of audio nor a privacy restriction, and does not affect the status.
+- Both fields are also absent when recording is disabled or still in progress, or when the outcome is not known. A lack of segments alone does not establish that a recording is `empty` or `failed`.
+
+**Examples**
+
+```js
+// Metadata on the session span; segment entries abbreviated.
+{
+  "audio.segments": {
+    "part-0": { state: "ready" },
+    "part-1": { state: "pending" }
+  },
+  "audio.recording.status": "final",
+  "audio.recording.checksum": 2086692143
+}
+```
+
+```js
+// Recording was enabled and completed normally, but received no audio samples.
+{ "audio.recording.status": "empty" }
+```
+
+```js
+// Recording failed to start, so there are no segments.
+{ "audio.recording.status": "failed" }
+```
+
+### `audio.recording.checksum`
+
+A CRC-32 of a `final` recording's complete set of segment IDs. A snapshot of the session span can show `final` before every segment is visible. Comparing this value with the checksum of the segment IDs present shows whether they differ from the complete set.
+
+```text
+metadata["audio.recording.checksum"]?: integer    // Unsigned 32-bit: 0 through 4294967295
+```
+
+The checksum covers the ID of every segment, whether `pending`, `ready`, or `omitted`. It excludes states, other metadata, and audio bytes, so it stays the same when segment states change. A mismatch means the segment IDs present differ from the complete set. A match means they are the same, barring a rare CRC-32 collision.
+
+To compute it:
+
+1. Encode each segment ID as UTF-8, without Unicode normalization.
+2. Sort the encoded IDs in ascending order, comparing them byte by byte as unsigned values. An ID that is a prefix of another sorts first.
+3. For each ID in order, append its length in bytes as a 4-byte unsigned big-endian integer, then its bytes. An empty set produces zero bytes.
+4. Compute the CRC-32 of the result as an unsigned integer. Use the CRC-32 of zlib and gzip (`zlib.crc32` in Python and Node.js), not CRC-32C.
+
+> NOTE: JavaScript's default string sort compares UTF-16 code units, which orders some IDs differently from their UTF-8 bytes. Sort the encoded bytes instead.
+
+**Example**
+
+```text
+IDs:       part-1, part-0
+Bytes:     00 00 00 06 70 61 72 74 2d 30          # 6, "part-0"
+           00 00 00 06 70 61 72 74 2d 31          # 6, "part-1"
+Checksum:  2086692143                             # 0x7c60652f
+```
+
+**Test vectors**
+
+The order of `ids` is arbitrary. Every permutation produces the same checksum. The empty set only verifies the algorithm: a recording without segments has no checksum.
+
+```json
+[
+  { "case": "empty set", "ids": [], "checksum": 0 },
+  { "case": "one segment, above the signed 32-bit range", "ids": ["part-0"], "checksum": 3138899112 },
+  { "case": "two segments", "ids": ["part-1", "part-0"], "checksum": 2086692143 },
+  { "case": "byte order, not numeric order", "ids": ["part-2", "part-10", "part-1"], "checksum": 2285001853 },
+  { "case": "byte order, not length order", "ids": ["b", "aa"], "checksum": 2104237066 },
+  { "case": "UTF-8 order, not UTF-16 order", "ids": ["\ud83d\ude00", "\uff5e"], "checksum": 3159806923 },
+  { "case": "no Unicode normalization", "ids": ["\u00e9", "e\u0301"], "checksum": 3179725307 },
+  { "case": "framing, same characters as the next case", "ids": ["ab", "c"], "checksum": 2365546034 },
+  { "case": "framing, same characters as the previous case", "ids": ["a", "bc"], "checksum": 169352074 },
+  { "case": "newline within an ID", "ids": ["a\nb"], "checksum": 2678012281 },
+  { "case": "empty ID, not an empty set", "ids": [""], "checksum": 558161692 },
+  { "case": "zero from a nonempty set", "ids": ["part-dlycrakv"], "checksum": 0 }
+]
+```
+
+#### Interpreting a recording
+
+A recording is interpreted from `audio.segments` and both recording fields in the same snapshot of the session span. The checksum matches when it equals the checksum of the segment IDs present. An absent or empty `audio.segments` means that no segments are present, and `0` is a checksum like any other. The first matching row applies:
+
+| Observation | Meaning |
+| ----------- | ------- |
+| Status is absent or unrecognized | The outcome and the full set of segments are unconfirmed. |
+| `empty`, with no segments or checksum | The recording completed without receiving any audio. |
+| `failed`, with no segments or checksum | A known technical failure or unintended loss of audio left the recording without segments. |
+| `empty` or `failed`, with a segment or checksum | The snapshot is inconsistent, so the outcome is unconfirmed. |
+| `final`, with no segments, or with a missing or mismatched checksum | The snapshot is incomplete, so the full set of segments is unconfirmed. It does not show that the recording succeeded or was empty, even if the checksum is `0`. |
+| `final`, and any segment is `omitted` | The recording has known omissions, even if other segments are `pending`. |
+| `final`, and any segment is `pending`, or its state is missing or unrecognized | The full set of segments is known, but their readiness is unconfirmed. |
+| `final`, and every segment is `ready` | All expected uploads reported success. |
+
+For example, these successive snapshots show a recording of `part-0` and `part-1` in which `final` is visible before `part-1`. A reader may see only some of them.
+
+| Segments present | Recording fields | Checksum | Meaning |
+| ---------------- | ---------------- | -------- | ------- |
+| `part-0: pending` | Absent | Missing | Full set unconfirmed |
+| `part-0: ready` | Absent | Missing | Full set unconfirmed, though every segment present is ready |
+| `part-0: ready` | `final`, `2086692143` | Does not match (`3138899112`) | Full set unconfirmed |
+| `part-0: ready`, `part-1: pending` | Unchanged | Matches | Readiness unconfirmed |
+| `part-0: ready`, `part-1: ready` | Unchanged | Matches | All expected uploads reported success |
+
+- Upload success covers only the segments in the set. It does not verify the audio or mean that the whole call was captured. For example, a recording cut short by a duration limit can be final with every segment `ready`.
+- A snapshot can be stale. If a segment appears as `pending` after appearing as `ready` or `omitted`, its readiness is unconfirmed, as with any other `pending` segment.
+- Traces can have neither recording field, whatever their `audio.schema.version`. Their absence can mean that the instrumentation does not provide them, that recording is disabled, still in progress, restricted for privacy, or stopped unexpectedly, or that the snapshot is incomplete.
+- The outcome, the full set, or its readiness may never be confirmed. A recording used without that confirmation, such as after a timeout, is possibly incomplete, even if every segment present is `ready`.
 
 ## References
 
@@ -1446,6 +1613,7 @@ As it does, the corresponding segment's state changes from `pending` to `ready` 
 - [LiveKit speaker diarization](https://docs.livekit.io/agents/models/stt/diarization/)
 - [LiveKit pipeline types](https://docs.livekit.io/agents/models/pipelines/)
 - [Opus encoder controls](https://opus-codec.org/docs/opus_api-1.6/group__opus__encoderctls.html)
+- [zlib `crc32`](https://zlib.net/manual.html#Checksum)
 
 # SDK support
 
@@ -1594,4 +1762,12 @@ support:
     python: "yes"
     ruby: "no"
     rust: "no"
+  recording-finality: # Recording status and segment ID checksum; release support has not been assessed.
+    dotnet: "unknown"
+    go: "unknown"
+    java: "unknown"
+    js: "unknown"
+    python: "unknown"
+    ruby: "unknown"
+    rust: "unknown"
 ```
