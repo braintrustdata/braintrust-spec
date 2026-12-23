@@ -1,4 +1,4 @@
-"""Checks the segment ID checksums published in the audio trace spec."""
+"""Checks the recording statuses and segment ID checksums in the audio trace spec."""
 
 import itertools
 import json
@@ -60,6 +60,21 @@ class AudioRecordingChecksumTests(unittest.TestCase):
     def test_delivery_example_goes_from_mismatch_to_match(self):
         text = section("#### Interpreting a recording")
         self.assertEqual(published(text), [checksum(["part-0", "part-1"]), checksum(["part-0"])])
+
+    def test_status_examples_have_a_checksum_and_segments_only_when_final(self):
+        examples = re.findall(r"```js\n(.*?)```", section("### `audio.recording.status`"), flags=re.DOTALL)
+        statuses = [re.search(r'"audio\.recording\.status": "(\w+)"', example).group(1) for example in examples]
+        self.assertEqual(sorted(statuses), ["empty", "failed", "final"])
+        for status, example in zip(statuses, examples):
+            with self.subTest(status=status):
+                self.assertEqual('"audio.recording.checksum"' in example, status == "final")
+                self.assertEqual('"audio.segments"' in example, status == "final")
+
+    def test_type_definitions_list_the_same_statuses(self):
+        definitions = re.findall(
+            r'metadata\["audio\.recording\.status"\]\?: (.+)', SPEC.read_text(encoding="utf-8")
+        )
+        self.assertEqual(set(definitions), {'"final" | "empty" | "failed"'})
 
 
 if __name__ == "__main__":

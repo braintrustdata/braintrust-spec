@@ -278,8 +278,8 @@ session : task [1]
 │  metadata["audio.participants"]?: map<string, AudioParticipant>
 │  metadata["audio.speakers"]?: map<string, AudioSpeaker>
 │  metadata["audio.segments"]?: map<string, AudioSegment>
-│  metadata["audio.recording.status"]?: "final"
-│  metadata["audio.recording.checksum"]?: integer
+│  metadata["audio.recording.status"]?: "final" | "empty" | "failed"
+│  metadata["audio.recording.checksum"]?: integer    when the status is "final"
 │  metadata["audio.timeline"]?: AudioTimeline
 │
 ├─ user_speech : task [0..n]
@@ -394,8 +394,8 @@ metadata["audio.sources"]?: map<string, AudioSource>
 metadata["audio.participants"]?: map<string, AudioParticipant>
 metadata["audio.speakers"]?: map<string, AudioSpeaker>
 metadata["audio.segments"]?: map<string, AudioSegment>
-metadata["audio.recording.status"]?: "final"
-metadata["audio.recording.checksum"]?: integer
+metadata["audio.recording.status"]?: "final" | "empty" | "failed"
+metadata["audio.recording.checksum"]?: integer    when the status is "final"
 metadata["audio.timeline"]?: AudioTimeline
 ```
 
@@ -1483,18 +1483,27 @@ Audio attachment uploads may complete asynchronously from the trace. A segment's
 
 ### `audio.recording.status`
 
-`"final"` means the set of segment IDs is fixed. Individual segment states may still change.
+The outcome of the recording. The value is terminal: once present, it does not change. Individual segment states may still change.
 
 ```text
-metadata["audio.recording.status"]?: "final"
+metadata["audio.recording.status"]?: "final" | "empty" | "failed"
 ```
 
-- `audio.recording.status` and [`audio.recording.checksum`](#audiorecordingchecksum) MUST be either both present or both absent. Once present, their values are fixed. An incomplete snapshot may show only one of them, which leaves the set [unconfirmed](#interpreting-a-recording).
-- Every segment of the recording MUST have an entry in `audio.segments`, and the checksum MUST include its ID. This includes a segment whose audio is permanently unavailable for delivery: its state is `omitted`.
-- An empty recording has no segments. Its status is `final`, its checksum is `0`, and `audio.segments` is empty or absent.
-- When recording is disabled, `audio.segments` and both recording fields are absent. Both recording fields are also absent when the complete set of segment IDs is not known.
+| Value | Meaning | Segments | Checksum |
+| ----- | ------- | -------- | -------- |
+| `final` | The set of segment IDs is fixed. Segments may be in any state, even if all are `omitted`. | One or more | Present |
+| `empty` | The recording completed normally without receiving any audio samples from its enabled sources. | None | Absent |
+| `failed` | A known technical failure or unintended loss of audio left the recording without segments, and privacy did not restrict it. | None | Absent |
 
-**Example**
+- A `final` recording MUST have at least one segment and an [`audio.recording.checksum`](#audiorecordingchecksum), whose value is also fixed. An `empty` or `failed` recording MUST NOT have segments or a checksum.
+- Every segment of the recording MUST have an entry in `audio.segments`, and the checksum MUST include its ID. This includes a segment whose audio is permanently unavailable for delivery: its state is `omitted`.
+- Silence is audio. A recording that received silent samples is not `empty`. Agent audio counts when it is played, so speech known to have been canceled before playback contributes none, but unconfirmed or failed playback is not a known cancellation.
+- `failed` includes a failure to start or capture, invalid PCM, and audio first received after a time limit. A recording with any segment is not `failed`, even if audio was lost.
+- When privacy restricts a recording that has no segments, both fields are absent. This applies even if audio was received and then discarded, or a technical failure also occurred. A recording with segments can still be `final`, and a status that is already present does not change.
+- A source deliberately left out of the recording is neither a loss of audio nor a privacy restriction, and does not affect the status.
+- Both fields are also absent when recording is disabled or still in progress, or when the outcome is not known. A lack of segments alone does not establish that a recording is `empty` or `failed`.
+
+**Examples**
 
 ```js
 // Metadata on the session span; segment entries abbreviated.
@@ -1508,9 +1517,19 @@ metadata["audio.recording.status"]?: "final"
 }
 ```
 
+```js
+// Recording was enabled and completed normally, but received no audio samples.
+{ "audio.recording.status": "empty" }
+```
+
+```js
+// Recording failed to start, so there are no segments.
+{ "audio.recording.status": "failed" }
+```
+
 ### `audio.recording.checksum`
 
-A CRC-32 of the recording's complete set of segment IDs. A snapshot of the session span can show `final` before every segment is visible. Comparing this value with the checksum of the segment IDs present shows whether they differ from the complete set.
+A CRC-32 of a `final` recording's complete set of segment IDs. A snapshot of the session span can show `final` before every segment is visible. Comparing this value with the checksum of the segment IDs present shows whether they differ from the complete set.
 
 ```text
 metadata["audio.recording.checksum"]?: integer    // Unsigned 32-bit: 0 through 4294967295
@@ -1538,7 +1557,7 @@ Checksum:  2086692143                             # 0x7c60652f
 
 **Test vectors**
 
-The order of `ids` is arbitrary. Every permutation produces the same checksum.
+The order of `ids` is arbitrary. Every permutation produces the same checksum. The empty set only verifies the algorithm: a recording without segments has no checksum.
 
 ```json
 [
@@ -1559,15 +1578,18 @@ The order of `ids` is arbitrary. Every permutation produces the same checksum.
 
 #### Interpreting a recording
 
-A recording is interpreted from `audio.segments` and both recording fields in the same snapshot of the session span. The checksum matches when it equals the checksum of the segment IDs present. An absent `audio.segments` is an empty set, and `0` is a checksum like any other. The first matching row applies:
+A recording is interpreted from `audio.segments` and both recording fields in the same snapshot of the session span. The checksum matches when it equals the checksum of the segment IDs present. An absent or empty `audio.segments` means that no segments are present, and `0` is a checksum like any other. The first matching row applies:
 
 | Observation | Meaning |
 | ----------- | ------- |
-| Status is not `final`, or the checksum is missing or does not match | The full set of segments is unconfirmed. |
-| No segments | The recording is empty. |
-| Any segment is `omitted` | The recording has known omissions, even if other segments are `pending`. |
-| Any segment is `pending`, or its state is missing or unrecognized | The full set of segments is known, but their readiness is unconfirmed. |
-| Every segment is `ready` | All expected uploads reported success. |
+| Status is absent or unrecognized | The outcome and the full set of segments are unconfirmed. |
+| `empty`, with no segments or checksum | The recording completed without receiving any audio. |
+| `failed`, with no segments or checksum | A known technical failure or unintended loss of audio left the recording without segments. |
+| `empty` or `failed`, with a segment or checksum | The snapshot is inconsistent, so the outcome is unconfirmed. |
+| `final`, with no segments, or with a missing or mismatched checksum | The snapshot is incomplete, so the full set of segments is unconfirmed. It does not show that the recording succeeded or was empty, even if the checksum is `0`. |
+| `final`, and any segment is `omitted` | The recording has known omissions, even if other segments are `pending`. |
+| `final`, and any segment is `pending`, or its state is missing or unrecognized | The full set of segments is known, but their readiness is unconfirmed. |
+| `final`, and every segment is `ready` | All expected uploads reported success. |
 
 For example, these successive snapshots show a recording of `part-0` and `part-1` in which `final` is visible before `part-1`. A reader may see only some of them.
 
@@ -1581,8 +1603,8 @@ For example, these successive snapshots show a recording of `part-0` and `part-1
 
 - Upload success covers only the segments in the set. It does not verify the audio or mean that the whole call was captured. For example, a recording cut short by a duration limit can be final with every segment `ready`.
 - A snapshot can be stale. If a segment appears as `pending` after appearing as `ready` or `omitted`, its readiness is unconfirmed, as with any other `pending` segment.
-- Traces can have neither recording field, whatever their `audio.schema.version`. Their absence can mean that the instrumentation does not provide them, that recording is disabled, still in progress, or stopped unexpectedly, or that the snapshot is incomplete.
-- The full set or its readiness may never be confirmed. A recording used without that confirmation, such as after a timeout, is possibly incomplete, even if every segment present is `ready`.
+- Traces can have neither recording field, whatever their `audio.schema.version`. Their absence can mean that the instrumentation does not provide them, that recording is disabled, still in progress, restricted for privacy, or stopped unexpectedly, or that the snapshot is incomplete.
+- The outcome, the full set, or its readiness may never be confirmed. A recording used without that confirmation, such as after a timeout, is possibly incomplete, even if every segment present is `ready`.
 
 ## References
 
@@ -1740,7 +1762,7 @@ support:
     python: "yes"
     ruby: "no"
     rust: "no"
-  recording-finality: # Final status and segment ID checksum; release support has not been assessed.
+  recording-finality: # Recording status and segment ID checksum; release support has not been assessed.
     dotnet: "unknown"
     go: "unknown"
     java: "unknown"
