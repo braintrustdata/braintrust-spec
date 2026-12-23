@@ -799,7 +799,7 @@ A continuous speech-to-text connection that the framework opens and keeps open w
 It represents the connection itself, whereas `transcript_received` represents each transcript that comes back over it. One connection can cover silence and several turns, so this span is always a child of `session`. When the framework makes a separate recognition request for each piece of speech, each request is an `stt` span instead.
 
 - Each connection has its own `stt.stream` span, with its own start, end and usage. When the framework reports a new connection, the current span ends and a new one starts.
-- When the framework reports that a connection failed, that connection's span describes the failure in `error`. A reconnect without a reported failure has no `error`.
+- When a connection ends because of a failure the framework reported, that connection's span describes the failure in `error`. A reconnect without a reported failure has no `error`.
 - If the framework opens the connection itself, it emits `stt.stream` directly, with no `task` wrapper and no `<framework>.` child.
 - If the framework calls a provider SDK that opens the connection, the framework MUST NOT emit `stt.stream`.
   - When that SDK's Braintrust integration is enabled, it emits its own naturally named `llm` span.
@@ -892,7 +892,7 @@ A continuous connection to a model that can listen and speak at the same time, w
 It represents the connection itself, whereas `user_speech` and `agent_speech` represent what was said over it. One connection can cover silence and several turns, so this span is always a child of `session`. When a duplex model only reports individual responses, each response is an `llm_response` span instead.
 
 - Each connection has its own `duplex.stream` span, with its own start, end and usage. When the framework reports a new connection or provider session, the current span ends and a new one starts.
-- When the framework reports that a connection failed, that connection's span describes the failure in `error`. A reconnect without a reported failure has no `error`.
+- When a connection ends because of a failure the framework reported, that connection's span describes the failure in `error`. A reconnect without a reported failure has no `error`.
 - If the framework opens the connection itself, it emits `duplex.stream` directly, with no `task` wrapper and no `<framework>.` child.
 - If the framework calls a provider SDK that opens the connection, the framework MUST NOT emit `duplex.stream`.
   - When that SDK's Braintrust integration is enabled, it emits its own naturally named `llm` span.
