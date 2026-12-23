@@ -59,6 +59,8 @@ For multimodal output, a content-bearing event contains generated text or media
 data. Empty deltas, handshake messages, acknowledgements, usage-only events,
 and other control events do not satisfy `time_to_first_token`.
 
+`stt.stream` and `duplex.stream` spans do not record `time_to_first_token`, because the connection can open long before anyone speaks.
+
 Provider usage fields sometimes divide prompt or completion usage into additional categories. Those categories MUST be included in the canonical totals when the provider defines them as input or output usage. In particular, Google Gemini thoughts are included in `completion_tokens`, Google tool-use prompts are included in `prompt_tokens`, and Google's reported total is preserved as `tokens`; see [Google Gemini usage metadata](google-usage-metadata.md). SDKs MUST NOT invent custom metrics such as `tool_use_tokens` for provider-specific categories.
 
 ## Data required by insight

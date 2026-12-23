@@ -949,6 +949,8 @@ The SDK MUST accumulate streamed chunks and produce a single complete `input` an
 
 This metric MUST be captured for all streaming calls. It is measured by the SDK, not reported by the provider. For text output, the first model-generated token or text chunk satisfies `time_to_first_token`. For multimodal output, the first content-bearing text, audio, image, or video event satisfies it. Empty deltas, provider acknowledgements, handshake messages, usage-only events, and other control chunks do not.
 
+`stt.stream` and `duplex.stream` spans do not record `time_to_first_token`, because the connection can open long before anyone speaks.
+
 ### Token counts from stream metadata
 
 Token metrics (`tokens`, `prompt_tokens`, `completion_tokens`) MUST be captured from the stream's usage metadata (e.g. OpenAI's `stream_options.include_usage`). If the provider does not include usage in the stream, the SDK SHOULD still attempt to capture token counts if they become available (e.g. from a final stream event). Google streaming integrations MUST apply the same inclusive thoughts/tool-use mapping as non-streaming calls to the final usage-bearing event; see [Google Gemini usage metadata](features/google-usage-metadata.md).
