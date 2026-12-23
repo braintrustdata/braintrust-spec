@@ -1,6 +1,6 @@
 # Audio traces
 
-This document defines audio trace schema version `3.2.0` for voice conversations, covering both the conversation users experience and the operations that produce it.
+This document defines audio trace schema version `4.0.0` for voice conversations, covering both the conversation users experience and the operations that produce it.
 
 ## Overview
 
@@ -16,7 +16,11 @@ The schema covers three common conversation patterns:
 
 ### Cascade
 
-Cascade uses STT to hear the user, an LLM to respond, and TTS to speak. Turns group speech spans with STT, model, and TTS work.
+Cascade uses STT to hear the user, an LLM to respond, and TTS to speak. STT can run as discrete requests or as one continuous stream.
+
+#### Discrete STT
+
+Each recognition request is an `stt` span. Turns group speech spans with STT, model, and TTS work.
 
 ```text
 User audio → STT → LLM → TTS → Agent audio
@@ -29,7 +33,7 @@ User     __________/|\|/|\|/|______________________________
 
 ```text
 session [S] : task                              0.0–5.0s
-│  audio.schema.version: "3.2.0"
+│  audio.schema.version: "4.0.0"
 │  audio.sources: session-input, agent-output
 │  audio.participants: caller-connection (type: user), agent-connection (type: agent)
 │  audio.speakers: speaker-1 (type: user)
@@ -76,6 +80,69 @@ session [S] : task                              0.0–5.0s
 [00:03.5] Agent: It arrives Friday.             [A1]
 ```
 
+#### Streaming STT
+
+One speech-to-text connection stays open through silence and across turns. It is an [`stt.stream`](#sttstream) span, and each final transcript is a `transcript_received` span.
+
+```text
+session [S] : task                              0.0–5.0s
+│  audio.schema.version: "4.0.0"
+│  audio.sources: session-input, agent-output
+│  audio.segments: part-0 → call.ogg; session-input → channel 0, agent-output → channel 1
+│  audio.recording.status: "final"
+│  audio.recording.checksum: 3138899112
+│  audio.timeline.origin_unix_ms: shared session epoch
+│
+├─ stt.stream [SS1] : llm                       0.1–4.9s  # The framework opens the connection
+│    audio.scope: "session"
+│    audio.source_id: session-input
+│    metadata.model / provider: "gpt-4o-mini-transcribe" / "openai"
+│    metrics: { prompt_tokens: 37, completion_tokens: 12, tokens: 49 }
+│
+├─ user_turn [UT1] : task                       1.0–2.5s
+│  │  metadata: { "turn.id": "UT1" }
+│  │  input: [{ role: "user", content: "Hi. Where is my order?" }]
+│  │  audio.selections: [1.0–2.0s]
+│  ├─ user_speech [U1] : task                   1.0–1.2s
+│  │    audio.source_id: session-input
+│  │    audio.selections: [1.0–1.2s]
+│  ├─ transcript_received [TR1] : task         1.4s
+│  │    output: "Hi."
+│  │    links: generated_by → SS1
+│  ├─ user_speech [U2] : task                   1.5–2.0s
+│  │    audio.source_id: session-input
+│  │    audio.selections: [1.5–2.0s]
+│  ├─ transcript_received [TR2] : task         2.3s
+│  │    output: "Where is my order?"
+│  │    links: generated_by → SS1
+│  └─ eou_wait [E1] : task                     2.0–2.5s
+│       metadata: { "turn.id": "UT1", "eou.outcome": "committed" }
+│       audio.source_id: session-input
+│
+└─ agent_turn [AT1] : task                      2.5–5.0s
+   │  metadata: { "turn.id": "AT1", "turn.reply_to": "UT1" }
+   ├─ llm_response [M1] : task                 2.5–3.0s
+   │  │  input: "Hi. Where is my order?"
+   │  │  output: "It arrives Friday."
+   │  │  links: uses_context → TR1, TR2
+   │  └─ Chat Completion [M1L] : llm           2.5–3.0s  # From OpenAI SDK instrumentation
+   ├─ tts [TT1] : task                         3.0–4.0s
+   │  │  input: "It arrives Friday."
+   │  │  links: generated_by → M1
+   │  └─ Speech [TT1L] : llm                   3.0–4.0s  # From OpenAI SDK instrumentation
+   └─ agent_speech [A1] : task                  3.5–5.0s
+        output: "It arrives Friday."
+        audio.source_id: agent-output
+        audio.selections: [3.5–5.0s]
+        links: generated_by → TT1
+```
+
+```text
+[00:01.4] User:  Hi.                             [TR1]
+[00:02.3] User:  Where is my order?              [TR2]
+[00:03.5] Agent: It arrives Friday.             [A1]
+```
+
 ### Half-cascade
 
 Half-cascade feeds audio directly to a realtime model, which emits text for a separate TTS service. This example has TTS but no separate STT or turn containers.
@@ -91,7 +158,7 @@ User     __________/|\|/|\|/|______________________________
 
 ```text
 session [S] : task                              0.0–5.0s
-│  audio.schema.version: "3.2.0"
+│  audio.schema.version: "4.0.0"
 │  audio.sources: session-input, agent-output
 │  audio.participants: caller-connection (type: user), agent-connection (type: agent)
 │  audio.speakers: speaker-1 (type: user)
@@ -139,7 +206,7 @@ A full-duplex model can listen and speak at the same time. The speakers can over
 
 #### Turnless
 
-This example has no turn containers because the framework does not establish them.
+This example has no turn containers because the framework does not establish them. The model reports each response as its own operation, so there is no `duplex.stream`.
 
 ```text
 User audio ──→ Model listening
@@ -155,7 +222,7 @@ Overlap                    <---->  3–4s
 
 ```text
 session [S] : task                              0.0–10.0s
-│  audio.schema.version: "3.2.0"
+│  audio.schema.version: "4.0.0"
 │  audio.sources: session-input, agent-output
 │  audio.participants: caller-connection (type: user), agent-connection (type: agent)
 │  audio.speakers: speaker-1 (type: user)
@@ -167,7 +234,7 @@ session [S] : task                              0.0–10.0s
 ├─ llm_response [M1] : task                    0.5–4.0s
 │  │  output: "With leather interiors, we recommend…"
 │  │  metadata: { "contrib.livekit.response_id": "B1" }
-│  └─ livekit.llm_response [M1L] : llm         0.5–4.0s  # LiveKit owns the OpenAI GPT-Live client
+│  └─ livekit.llm_response [M1L] : llm         0.5–4.0s  # LiveKit owns the duplex model client
 │       metrics: { completion_tokens: 120, completion_audio_tokens: 100 }
 ├─ agent_speech [A1] : task                     1.0–4.0s
 │    output: "With leather interiors, we recommend…"
@@ -186,7 +253,7 @@ session [S] : task                              0.0–10.0s
 │  │  input: "Just the floors, please. The seats have covers."
 │  │  output.tool_calls: [{ id: "C1", name: "get_price", arguments: { service: "floors_only" } }]
 │  │  links: uses_context → TR1
-│  └─ livekit.llm_response [M2L] : llm         7.0–7.2s  # LiveKit owns the OpenAI GPT-Live client
+│  └─ livekit.llm_response [M2L] : llm         7.0–7.2s  # LiveKit owns the duplex model client
 ├─ get_price [T1] : tool                       7.2–7.4s
 │    input: { service: "floors_only" }
 │    output: { price: 250, currency: "USD" }
@@ -197,7 +264,7 @@ session [S] : task                              0.0–10.0s
 │  │  output: "Got it. Floors only is $250."
 │  │  metadata: { "contrib.livekit.response_id": "B2" }
 │  │  links: consumes_tool_result → T1
-│  └─ livekit.llm_response [M3L] : llm         7.4–9.0s  # LiveKit owns the OpenAI GPT-Live client
+│  └─ livekit.llm_response [M3L] : llm         7.4–9.0s  # LiveKit owns the duplex model client
 └─ agent_speech [A2] : task                     8.0–10.0s
      output: "Got it. Floors only is $250."
      audio.source_id: agent-output
@@ -220,14 +287,14 @@ In this example, framework turns group transcript events and can overlap. Speech
 
 ```text
 session [S] : task                              0.0–7.0s
-│  audio.schema.version: "3.2.0"
+│  audio.schema.version: "4.0.0"
 │  audio.sources: session-input, agent-output
 │  audio.segments: part-0 → call.ogg; session-input → channel 0, agent-output → channel 1
 │  audio.recording.status: "final"
 │  audio.recording.checksum: 3138899112
 │  audio.timeline.origin_unix_ms: shared session epoch
 │
-├─ pipecat.live [L1] : llm                      0.1–6.5s
+├─ duplex.stream [DS1] : llm                    0.1–6.5s  # Pipecat opens the connection
 │    audio.scope: "session"
 │    metadata.model / provider: "gpt-live-1" / "openai"
 │    metrics.usage_seconds: 6.25
@@ -240,6 +307,7 @@ session [S] : task                              0.0–7.0s
 │       metadata: { "turn.id": "AT1" }
 │       audio.source_id: agent-output
 │       output: [{ role: "assistant", content: "How can I help?" }]
+│       links: generated_by → DS1
 ├─ user_speech [U1] : task                      1.5–3.0s
 │    audio.source_id: session-input
 │    audio.selections: [1.5–3.0s]
@@ -249,6 +317,7 @@ session [S] : task                              0.0–7.0s
 │       metadata: { "turn.id": "UT1" }
 │       audio.source_id: session-input
 │       output: [{ role: "user", content: "When does the store close?" }]
+│       links: generated_by → DS1
 ├─ llm_response [M1] : task                     3.7–4.4s
 │  └─ pipecat.live.backend_response [M1L] : llm 3.7–4.4s
 │       metadata.model / provider: <resolved backend model> / "openai"
@@ -260,12 +329,13 @@ session [S] : task                              0.0–7.0s
 │       metadata: { "turn.id": "AT2" }
 │       audio.source_id: agent-output
 │       output: [{ role: "assistant", content: "We close at six." }]
+│       links: generated_by → DS1
 └─ agent_speech [A2] : task                     4.6–6.2s
      audio.source_id: agent-output
      audio.selections: [4.6–6.2s]
 ```
 
-The Live service owns its metered seconds; the backend operation owns its tokens and model identity. Metered seconds need not equal the span duration.
+`duplex.stream` owns its metered seconds; the backend operation owns its tokens and model identity. Metered seconds need not equal the span duration.
 
 ## Trace specification
 
@@ -273,7 +343,7 @@ The audio trace is rooted under a `session` span. This session span may be the r
 
 ```text
 session : task [1]
-│  metadata["audio.schema.version"]: "3.2.0"
+│  metadata["audio.schema.version"]: "4.0.0"
 │  metadata["audio.sources"]?: map<string, AudioSource>
 │  metadata["audio.participants"]?: map<string, AudioParticipant>
 │  metadata["audio.speakers"]?: map<string, AudioSpeaker>
@@ -298,9 +368,16 @@ session : task [1]
 │    metadata["audio.selections"]?: selections by ID
 │    links?: generated_by → llm_response or tts
 │
-├─ <session model operation> : llm [0..n]      optional: session-wide model execution, e.g. duplex
+├─ stt.stream : llm [0..n]                      one per speech-to-text connection
 │    metadata["audio.scope"]: "session"
-│    metrics: this model's usage, cost, and execution timing
+│    metadata["audio.source_id"]?: source ID
+│    metadata.model / provider: string
+│    metrics: this connection's usage, cost, and start / end
+│
+├─ duplex.stream : llm [0..n]                   one per listening and speaking connection
+│    metadata["audio.scope"]: "session"
+│    metadata.model / provider: string
+│    metrics: this connection's usage, cost, and start / end
 │
 ├─ llm_response : task [0..n]
 │  │  input?: observed context messages
@@ -357,7 +434,7 @@ session : task [1]
 │    metadata["audio.source_id"]?: source ID
 │    metadata["audio.participant_ids"]?: participant IDs
 │    metadata["audio.speaker_ids"]?: speaker IDs
-│    links?: transcribes → speech spans
+│    links?: transcribes → speech spans; generated_by → stt.stream or duplex.stream
 │
 ├─ stt : task [0..n]                            without a turn container
 │  │  metrics.start / end: recognition operation interval
@@ -389,7 +466,7 @@ The whole call, including recordings and the shared audio timeline.
 
 ```text
 span_attributes: { name: "session", type: "task" }
-metadata["audio.schema.version"]: "3.2.0"
+metadata["audio.schema.version"]: "4.0.0"
 metadata["audio.sources"]?: map<string, AudioSource>
 metadata["audio.participants"]?: map<string, AudioParticipant>
 metadata["audio.speakers"]?: map<string, AudioSpeaker>
@@ -406,7 +483,7 @@ A 75-second order-support call with two users sharing a microphone, captured as 
 ```js
 // Metadata on the session span; attachments live in its input.audio map.
 {
-  "audio.schema.version": "3.2.0",
+  "audio.schema.version": "4.0.0",
   "audio.sources": {
     "session-input": { label: "Agent input audio" },
     "agent-output": { label: "Agent audio" }
@@ -640,7 +717,7 @@ eou_wait : task                              2.0–2.2s
 
 ### `stt`
 
-A framework speech-to-text operation.
+A framework speech-to-text operation that makes one request, such as recognizing one speech segment. A continuous connection is an `stt.stream` span instead.
 
 Contains the recognized text produced by that operation. It may link to the corresponding `user_speech` or `agent_speech` with `transcribes`. When the framework reports recognized text without an observed speech-to-text operation (e.g. when a speech-native model reports a transcript of incoming audio), use `transcript_received`.
 
@@ -715,11 +792,68 @@ stt [ST1] : task    1.0–2.0s
      metrics: reported usage and operation timing
 ```
 
+### `stt.stream`
+
+A continuous speech-to-text connection that the framework opens and keeps open while it sends audio.
+
+It represents the connection itself, whereas `transcript_received` represents each transcript that comes back over it. One connection can cover silence and several turns, so this span is always a child of `session`. When the framework makes a separate recognition request for each piece of speech, each request is an `stt` span instead.
+
+- Each connection has its own `stt.stream` span, with its own start, end and usage. When the framework reports a new connection, the current span ends and a new one starts.
+- When a connection ends because of a failure the framework reported, that connection's span describes the failure in `error`. A reconnect without a reported failure has no `error`.
+- If the framework opens the connection itself, it emits `stt.stream` directly, with no `task` wrapper and no `<framework>.` child.
+- If the framework calls a provider SDK that opens the connection, the framework MUST NOT emit `stt.stream`.
+  - When that SDK's Braintrust integration is enabled, it emits its own naturally named `llm` span.
+  - When it is disabled or does not exist, the trace has no span for the connection. Transcripts are still recorded as `transcript_received`.
+- It owns the connection's reported [metered duration](#metered-duration) and [token metrics](token-and-cost-metrics.md), with its own `metadata.model` and `metadata.provider`.
+- It MUST retain observed native usage and request/session IDs under `metadata["contrib.<integration>.*"]`, preserving names, units and structure.
+- It MUST NOT record the transcript text in `output`. Each final transcript is the `output` of its own `transcript_received` span.
+- It MUST NOT record `time_to_first_token`, because the connection can open long before anyone speaks.
+
+```text
+span_attributes: { name: "stt.stream", type: "llm" }
+error?: connection or provider failure
+metadata["audio.scope"]: "session"
+metadata["audio.source_id"]?: string            source ID within the audio session
+metadata.model / provider: string
+metadata["contrib.<integration>.*"]?: ...      native usage and request/session IDs
+metrics.start / end: reported connection open → close, or framework stream start → end
+metrics.usage_seconds?: number                 provider-reported metered duration in seconds
+metrics: this connection's token usage and cost
+```
+
+**Examples**
+
+```text
+# The framework reports that a connection failed at 12.0s and that a new one opened at 14.5s.
+session [S] : task                              0.0–30.0s
+├─ stt.stream [SS1] : llm                       0.1–12.0s
+│    error: "Connection closed unexpectedly"
+├─ user_speech [U1] : task                      12.5–14.0s  # No transcript
+├─ stt.stream [SS2] : llm                       14.5–29.8s
+├─ user_speech [U2] : task                      16.0–17.0s
+└─ transcript_received [TR1] : task             17.3s
+     links: generated_by → SS2
+```
+
+No connection was reported from 12.0s to 14.5s. This does not prove that audio was lost, because the framework can hold audio and send it later.
+
+```text
+# The framework calls a provider SDK that opens the connection. That SDK's integration is disabled.
+# No stt.stream or framework fallback. Transcripts are still recorded.
+session [S] : task
+└─ user_turn [UT1] : task
+   ├─ user_speech [U1] : task
+   └─ transcript_received [TR1] : task
+        output: user: "Where is my order?"
+```
+
 ### `transcript_received`
 
 The receipt of a transcript from the framework.
 
-Contains the recognized text when the integration observes receipt rather than the execution of a speech-to-text operation (e.g. a speech-native model reports a transcript of incoming or outgoing audio). One span per finalized transcript item or framework transcript group; a group need not correspond to a server item or turn. It may link to the corresponding `user_speech` or `agent_speech` spans with `transcribes`.
+Contains the recognized text when the integration observes receipt rather than the execution of a speech-to-text operation (e.g. a speech-native model reports a transcript of incoming or outgoing audio, or a continuous speech-to-text stream returns a final transcript). One span per finalized transcript item or framework transcript group; a group need not correspond to a server item or turn. It may link to the corresponding `user_speech` or `agent_speech` spans with `transcribes` when the framework or provider identifies that speech, and to the `stt.stream` or `duplex.stream` that returned it with `generated_by`.
+
+This span is a child of the turn that the framework assigned the transcript to, or of `session` when turn membership is unknown.
 
 ```text
 span_attributes: { name: "transcript_received", type: "task" }
@@ -729,14 +863,15 @@ metadata["audio.source_id"]?: string            source ID, when established by t
 // Updates replace the participant and speaker lists; include all known IDs.
 metadata["audio.participant_ids"]?: string[]    participant IDs, when established by the input stream
 metadata["audio.speaker_ids"]?: string[]        speaker IDs, when reported by recognition
-links?: transcribes → speech spans
+links?: transcribes → speech spans; generated_by → stt.stream or duplex.stream
 ```
 
 **Links**
 
-| Type          | Target                          | Description                                              |
-| ------------- | ------------------------------- | -------------------------------------------------------- |
-| `transcribes` | `user_speech` or `agent_speech` | The recognized text describes speech on the target span. |
+| Type           | Target                          | Description                                              |
+| -------------- | ------------------------------- | -------------------------------------------------------- |
+| `transcribes`  | `user_speech` or `agent_speech` | The recognized text describes speech on the target span. |
+| `generated_by` | `stt.stream` or `duplex.stream` | The target stream returned this transcript.              |
 
 **Example**
 
@@ -750,27 +885,46 @@ transcript_received [TR1] : task    2.1s
     user: "Where is my order?"
 ```
 
-### Session model operation
+### `duplex.stream`
 
-Model execution across a session, such as a continuously listening/speaking duplex model.
+A continuous connection to a model that can listen and speak at the same time, which the framework opens and keeps open during the session.
 
-The span name is the provider integration's operation name, or `<framework>.<operation>` when the framework owns the model client (e.g. `pipecat.live`).
+It represents the connection itself, whereas `user_speech` and `agent_speech` represent what was said over it. One connection can cover silence and several turns, so this span is always a child of `session`. When a duplex model only reports individual responses, each response is an `llm_response` span instead.
 
-This span is a child of `session`. It requires neither `turn.id` nor an `llm_response` wrapper. Duplex models with only response-scoped execution use `llm_response` instead.
-
-- It owns the model's reported [metered duration](#metered-duration) and [token metrics](token-and-cost-metrics.md), with its own `metadata.model` and `metadata.provider`. Separate backend operations own their usage; it MUST NOT be duplicated here or on the parent `session`.
+- Each connection has its own `duplex.stream` span, with its own start, end and usage. When the framework reports a new connection or provider session, the current span ends and a new one starts.
+- When a connection ends because of a failure the framework reported, that connection's span describes the failure in `error`. A reconnect without a reported failure has no `error`.
+- If the framework opens the connection itself, it emits `duplex.stream` directly, with no `task` wrapper and no `<framework>.` child.
+- If the framework calls a provider SDK that opens the connection, the framework MUST NOT emit `duplex.stream`.
+  - When that SDK's Braintrust integration is enabled, it emits its own naturally named `llm` span.
+  - When it is disabled or does not exist, the trace has no span for the connection.
+- It owns the connection's reported [metered duration](#metered-duration) and [token metrics](token-and-cost-metrics.md), with its own `metadata.model` and `metadata.provider`. Separate backend operations own their usage; it MUST NOT be duplicated here or on the parent `session`.
 - It MUST retain observed native usage and request/session IDs under `metadata["contrib.<integration>.*"]`, preserving names, units and structure.
+- It MUST NOT record `time_to_first_token`, because the connection can open long before anyone speaks.
 
 ```text
-span_attributes: { name: <observed model operation>, type: "llm" }
+span_attributes: { name: "duplex.stream", type: "llm" }
 input / output?: observed model payloads
+error?: connection or provider failure
 metadata["audio.scope"]: "session"
 metadata.model / provider: string
 metadata["contrib.<integration>.*"]?: ...      native usage and request/session IDs
-metrics.start / end: model execution interval
+metrics.start / end: reported connection open → close, or framework stream start → end
 metrics.usage_seconds?: number                 provider-reported metered duration in seconds
 metrics.usage_standby_seconds?: number         provider-reported standby portion in seconds
-metrics: this model's token usage and cost
+metrics: this connection's token usage and cost
+```
+
+**Example**
+
+```text
+# The conversation is reset. Pipecat reports a new provider session at 40.0s, but not the first one closing.
+session [S] : task                              0.0–60.0s
+├─ duplex.stream [DS1] : llm                    0.1–40.0s
+│    metadata["contrib.pipecat.live.session_id"]: "session-1"
+│    metrics.usage_seconds: 38.5
+└─ duplex.stream [DS2] : llm                    40.0–59.8s
+     metadata["contrib.pipecat.live.session_id"]: "session-2"
+     metrics.usage_seconds: 19.75
 ```
 
 ### `llm_response`
@@ -1049,12 +1203,12 @@ Integrations emit the schema version they implement, independently of their SDK 
 **Example**
 
 ```js
-{ "audio.schema.version": "3.2.0" }
+{ "audio.schema.version": "4.0.0" }
 ```
 
 ### `audio.scope`
 
-`"session"` identifies a [session model operation](#session-model-operation), rather than a single response or turn.
+`"session"` identifies a model connection that serves the whole session ([`stt.stream`](#sttstream) or [`duplex.stream`](#duplexstream)), rather than a single request, response, or turn.
 
 ```text
 metadata["audio.scope"]?: "session"
@@ -1153,6 +1307,7 @@ links?: [{
 | `requested_by`                 | Tool execution               | `llm_response`                           | The target requested this tool execution.                          |
 | `consumes_tool_result`         | `llm_response`               | Tool execution                           | The target's result appears in the model's observed input.         |
 | `generated_by`                 | `agent_speech`, `tts`        | `llm_response`, `tts`                    | The target produced the content used for this speech or synthesis. |
+| `generated_by`                 | `transcript_received`        | `stt.stream`, `duplex.stream`            | The target stream returned this transcript.                        |
 | `transcribes`                  | `stt`, `transcript_received` | `*_speech`                               | The recognized text describes speech on the target span.           |
 
 Integrations may also define their own `braintrust.relationship.type`s as `contrib.<integration>.*`, e.g. `contrib.livekit.interrupted_by` to link `user_speech` that interrupted `agent_speech`.
@@ -1698,11 +1853,19 @@ support:
     python: "partial" # STT provider nesting and transcript receipts; no STT fallback children.
     ruby: "no"
     rust: "no"
-  session-model-spans: # Session-wide model execution with audio.scope; not yet assessed.
+  stt-stream-spans: # Shared stt.stream name and ownership; release support has not been assessed.
     dotnet: "no"
     go: "no"
     java: "no"
-    js: "partial"
+    js: "unknown"
+    python: "unknown"
+    ruby: "no"
+    rust: "no"
+  duplex-stream-spans: # Shared duplex.stream name and ownership; release support has not been assessed.
+    dotnet: "no"
+    go: "no"
+    java: "no"
+    js: "unknown"
     python: "unknown"
     ruby: "no"
     rust: "no"
