@@ -15,6 +15,11 @@ unit of work belongs to. It does NOT cover:
   project it does not have access to. (This is a backend/UI concern and is
   out of scope here.)
 
+For [ingest keys](ingest-keys.md#trace-propagation), the key determines the
+destination. Ingest key spans MUST ignore incoming `braintrust.parent` values
+and omit that baggage entry on send. This exception applies to the routing
+rules and test cases below.
+
 ## Propagation mechanism
 
 Braintrust SDKs propagate trace context using the

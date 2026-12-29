@@ -170,6 +170,10 @@ and filename resolution use the same rules as buffered values.
 
 ### Upload flow
 
+When logging with [ingest keys](ingest-keys.md#log-rows), SDKs MUST skip the upload steps below.
+This restriction is temporary until the backend can enforce a size limit on attachment uploads.
+The data plane replaces attachment references with placeholders.
+
 Each attachment upload is a three-step process against the Braintrust API:
 
 #### 1. Request a signed upload URL

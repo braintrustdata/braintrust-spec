@@ -37,6 +37,11 @@ configuration.
 The `.env.braintrust` fallback is an extra source only for environment variables
 explicitly allowlisted by this spec.
 
+For login and logging, follow the [ingest key credential order](ingest-keys.md#credential-resolution).
+Both explicit credential options take precedence over environment variables.
+SDKs resolve `BRAINTRUST_API_KEY`, including its file fallback, before checking
+`BRAINTRUST_INGEST_KEY` in the process environment.
+
 Some settings are also capped by server-side organization policy, which no
 caller option or environment value can exceed. For Git metadata collection,
 [Experiment Git metadata](experiment-git-metadata.md#effective-settings) defines
@@ -108,7 +113,7 @@ The current `.env.braintrust` allowlist is:
 
 | Variable                       | Purpose                                          |
 | ------------------------------ | ------------------------------------------------ |
-| `BRAINTRUST_API_KEY`           | API key for authentication with Braintrust.      |
+| `BRAINTRUST_API_KEY`           | Braintrust API key or full ingest key URL.       |
 | `BRAINTRUST_APP_URL`           | Base URL for the Braintrust web application.     |
 | `BRAINTRUST_API_URL`           | Base URL for the Braintrust API.                 |
 | `BRAINTRUST_PROJECT`           | Project name for Braintrust logging and tracing. |
