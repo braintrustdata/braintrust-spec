@@ -6,8 +6,9 @@ The data plane determines the project from the token, so the SDK does not need t
 
 ## Credential resolution
 
-The ingest key is the full URL `https://bt-ik-<token>@<host>/logs3`.
-SDKs MUST accept it wherever a caller supplies an API key for login or logger initialization.
+An ingest key is the full URL, for example `https://bt-ik-<token>@<host>/ingest`.
+Older data planes issue keys that end in `/logs3`.
+SDKs MUST accept ingest keys for login and for all forms of logger initialization.
 They MUST also expose a dedicated `ingestKey` option, using the language's naming conventions.
 
 When selecting a credential, SDKs MUST use the first configured source in this order.
@@ -27,15 +28,16 @@ All rules below apply immediately, including to spans created, continued, export
 
 ## Requests
 
-SDKs MUST skip control plane login and project lookup.
+When using an ingest key, SDKs MUST skip control plane login and project lookup.
 They MUST ignore configured project names, project IDs, and API URL overrides.
-The only permitted request is `POST /logs3` at the data plane specified by the key.
-SDKs MUST preserve any path prefix, remove credentials from the request URL, and send the token as a bearer token.
+The only permitted request is a `POST` to the URL in the key.
+SDKs MUST remove the credentials from the URL, use the rest of the URL unchanged, and send the token as a bearer token.
+SDKs MUST accept any hostname and path and MUST NOT hardcode, validate, or replace the endpoint path.
 
-For example, the key `https://bt-ik-example@api.example.com/prefix/logs3` produces this request.
+For example, the key `https://bt-ik-example@api.example.com/prefix/ingest` produces this request.
 
 ```http
-POST /prefix/logs3 HTTP/1.1
+POST /prefix/ingest HTTP/1.1
 Host: api.example.com
 Authorization: Bearer bt-ik-example
 ```
@@ -46,7 +48,7 @@ Link APIs that report errors through an error URL MAY use that convention.
 
 ### Request headers
 
-For origins outside Braintrust's allowlist, the CORS preflight on `/logs3` permits only `Authorization`, `Content-Type`, and `x-bt-auth-token`.
+For origins outside Braintrust's allowlist, the CORS preflight for the ingest endpoint permits only `Authorization`, `Content-Type`, and `x-bt-auth-token`.
 SDKs using ingest keys MUST NOT send any other header that requires preflight permission.
 Ingest key requests are an explicit exception to the general requirement to send `x-bt-user-agent` on native ingestion requests.
 SDKs MUST omit `x-bt-user-agent` because browsers block the request if the preflight does not permit that header.
@@ -99,7 +101,7 @@ SDK configuration MAY lower either limit but MUST NOT raise it.
 SDKs MUST NOT query `/version` or use overflow uploads.
 When building a batch, SDKs MUST omit any row that exceeds the byte limit on its own and continue with the remaining rows.
 
-New ingest keys default to 100 rows and 6 MiB per request on the data plane.
+The default limits on the data plane allow at least 100 rows and 6 MiB per request.
 The data plane also counts uncompressed bytes and rejects the entire batch if it exceeds either limit for the key.
 SDKs cannot discover lower limits configured for individual keys.
 Users with lower limits should reduce the SDK's batch settings to match their key.
@@ -150,6 +152,7 @@ SDKs that support exporting a span as a local parent MUST preserve the parent re
 | Scenario | Expected result |
 | --- | --- |
 | An explicit ingest key and an ambient API key are both set | The only request is a log POST to the host in the ingest key. |
+| The key URL ends in `/ingest`, `/logs3`, or any other path such as `/custom/events` | The SDK sends a `POST` to the exact host and path in the key, with the token only in the `Authorization` header. |
 | The SDK normally adds `x-bt-user-agent` to native ingestion requests | Ingest key requests omit it and use only `Authorization`, `Content-Type`, and `x-bt-auth-token` for headers that need preflight permission. |
 | A browser has 48 KiB of keepalive bodies in flight and sends another 20 KiB | The SDK sends the new request without enabling keepalive. |
 | A row has `user_id: null` and `metadata.user_id` | The SDK omits the top-level field and preserves the metadata value. |
