@@ -94,14 +94,15 @@ They MUST keep the references in the log row so the data plane can replace them 
 
 ## Batching and errors
 
-SDKs MUST limit each request to 100 rows and 5 MiB (5,242,880 bytes).
+SDKs MUST limit each request to 1,000 rows and 5 MiB (5,242,880 bytes).
+SDKs MAY use smaller batches by default.
 SDKs MUST count the UTF-8 bytes of the complete serialized body before compression, including the JSON envelope.
 Character counts can underestimate the size of multibyte text.
 SDK configuration MAY lower either limit but MUST NOT raise it.
 SDKs MUST NOT query `/version` or use overflow uploads.
 When building a batch, SDKs MUST omit any row that exceeds the byte limit on its own and continue with the remaining rows.
 
-The default limits on the data plane allow at least 100 rows and 6 MiB per request.
+New ingest keys default to 1,000 rows and 6 MiB per request on the data plane.
 The data plane also counts uncompressed bytes and rejects the entire batch if it exceeds either limit for the key.
 SDKs cannot discover lower limits configured for individual keys.
 Users with lower limits should reduce the SDK's batch settings to match their key.
@@ -156,7 +157,7 @@ SDKs that support exporting a span as a local parent MUST preserve the parent re
 | The SDK normally adds `x-bt-user-agent` to native ingestion requests | Ingest key requests omit it and use only `Authorization`, `Content-Type`, and `x-bt-auth-token` for headers that need preflight permission. |
 | A browser has 48 KiB of keepalive bodies in flight and sends another 20 KiB | The SDK sends the new request without enabling keepalive. |
 | A row has `user_id: null` and `metadata.user_id` | The SDK omits the top-level field and preserves the metadata value. |
-| The SDK has 101 small rows and a configured batch size of 200 | The SDK sends all rows in requests of at most 100 rows each. |
+| The SDK has 1,001 small rows and a configured batch size of 2,000 | The SDK sends all rows in requests of at most 1,000 rows each. |
 | Two rows each contain one million copies of `中` serialized directly as UTF-8 | The SDK sends separate requests because the text alone takes 6,000,000 bytes before compression. |
 | A key allows 50 rows and the SDK sends 60 rows in one request that receives 413 without `Retry-After` | The SDK drops all 60 rows without splitting or retrying and sends the next batch without delay. |
 | The SDK batch size is set to 50 for the same key | Each request contains at most 50 rows. |
