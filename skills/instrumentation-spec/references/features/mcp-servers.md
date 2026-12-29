@@ -55,7 +55,7 @@ Resource URIs MUST NOT appear in span names by default; integrations MAY offer a
 The `input` column describes the payload when content capture is enabled, as specified below.
 Capture arguments as structured values rather than JSON-encoded strings.
 If arguments are absent, omit `input`; do not invent arguments.
-Do not capture the full request envelope, transport headers, or authentication context as input or metadata.
+Do not capture the full request envelope, authentication context, or transport headers outside the metadata allowlist below.
 Translate allowlisted protocol `_meta` fields as specified below; do not copy the raw `_meta` object.
 
 By default, the operation span MUST use valid trace context extracted from MCP `params._meta` as its remote parent, or start a new trace if none is available.
@@ -93,7 +93,10 @@ Use the standard semantic-convention keys as flat keys within Braintrust `metada
 | `network.protocol.version` | SHOULD when applicable | Actual application protocol version, such as `1.1` or `2` for HTTP. |
 | `client.address` | SHOULD when available | Client address exposed by the transport; do not perform reverse DNS lookups to obtain it. |
 | `client.port` | SHOULD when available with `client.address` | Numeric client port. |
+| `user_agent.original` | SHOULD when available on incoming HTTP operations | The original `User-Agent` request header as a string, following the [OpenTelemetry user-agent convention](https://github.com/open-telemetry/semantic-conventions/blob/main/docs/registry/user-agent/README.md#attributes). |
 | `mcp.cancelled` | MUST for observed request cancellation | Boolean `true`; omitted otherwise. |
+
+Read `User-Agent` case-insensitively from the HTTP request carrying the MCP message. Preserve the value exposed by the HTTP library. Omit the field when the header is absent or the transport does not expose it. Record it independently of content capture.
 
 Omit `mcp.session.id` when the operation is not part of an MCP session; do not substitute a generated connection ID.
 Internal response correlation MUST still preserve the original request ID type, even though `jsonrpc.request.id` is serialized as a string in telemetry.
@@ -207,7 +210,7 @@ Instrumentation MUST preserve the server library's cancellation behavior.
 Integrations with an OTel metrics pipeline SHOULD emit `mcp.server.operation.duration` as a histogram in seconds for the same lifetime as the server operation span.
 Use the upstream recommended bucket boundaries: `[0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 30, 60, 120, 300]`.
 Use `mcp.method.name` and applicable low-cardinality attributes from the upstream metric definition, including tool/prompt name, protocol/transport attributes, response status code, and error type, with the same error classification as the span.
-Do not add request IDs, session IDs, client addresses, prompt argument values, or resource URIs to metric dimensions by default.
+Do not add request IDs, session IDs, client addresses, user-agent strings, prompt argument values, or resource URIs to metric dimensions by default.
 Where an actual MCP session lifecycle is observable, integrations SHOULD also emit `mcp.server.session.duration` according to the upstream metric definition; do not fabricate sessions or add session-lifetime spans.
 These are OTel metric instruments, not new fields in a Braintrust row's `metrics` object, which continues to record `start` and `end`.
 
@@ -234,7 +237,8 @@ A successful tool request with content capture enabled produces a row with these
     "jsonrpc.request.id": "7",
     "network.transport": "tcp",
     "network.protocol.name": "http",
-    "network.protocol.version": "2"
+    "network.protocol.version": "2",
+    "user_agent.original": "ExampleMCPClient/1.0"
   }
 }
 ```
@@ -261,6 +265,7 @@ SDK implementations SHOULD cover:
 - Inline and nested media follow attachment rules, including disabled capture and conversion failures, without mutating results or fetching resource links.
 - Actual MCP session IDs are recorded when available; connection identifiers are not substituted for absent sessions.
 - Transport attributes distinguish stdio (`pipe`) and HTTP (`tcp` or `quic`, with the actual HTTP version).
+- Incoming HTTP operations record the original `User-Agent` when exposed by the transport, including with content capture disabled. Operations without a header omit the field.
 - OTel operation duration uses seconds and matches the span lifetime and error classification, without high-cardinality correlation IDs in metric dimensions.
 
 # SDK support
@@ -326,6 +331,14 @@ support:
     python: "partial"
     ruby: "no"
     rust: "no"
+  http-user-agent:
+    dotnet: "n/a"
+    go: "n/a"
+    java: "n/a"
+    js: "no"
+    python: "no"
+    ruby: "n/a"
+    rust: "n/a"
   protocol-request-spans:
     dotnet: "no"
     go: "no"
