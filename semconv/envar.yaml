@@ -2,13 +2,21 @@ description: Canonical environment variable spec for Braintrust SDKs
 
 config_envars:
   - name: BRAINTRUST_API_KEY
-    required: true
+    required: false
     env_braintrust: true
     documentation: >-
-      API key for authentication with Braintrust. Missing, empty, or
+      Braintrust API key or full ingest key URL. Missing, empty, or
       whitespace-only process environment values are treated as unset.
       Filesystem-capable SDKs then fall back to the nearest .env.braintrust
-      file as specified in docs/features/environment-variables.md.
+      file as specified in skills/instrumentation-spec/references/features/environment-variables.md.
+
+  - name: BRAINTRUST_INGEST_KEY
+    required: false
+    env_braintrust: false
+    documentation: >-
+      Full ingest key URL for logging to a single project. Used when no
+      explicit credential or BRAINTRUST_API_KEY is available, including
+      the .env.braintrust fallback for BRAINTRUST_API_KEY.
 
   - name: BRAINTRUST_APP_URL
     required: false

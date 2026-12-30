@@ -37,6 +37,11 @@ configuration.
 The `.env.braintrust` fallback is an extra source only for environment variables
 explicitly allowlisted by this spec.
 
+For login and logging, follow the [ingest key credential order](ingest-keys.md#credential-resolution).
+Both explicit credential options take precedence over environment variables.
+SDKs resolve `BRAINTRUST_API_KEY`, including its file fallback, before checking
+`BRAINTRUST_INGEST_KEY` in the process environment.
+
 Some settings are also capped by server-side organization policy, which no
 caller option or environment value can exceed. For Git metadata collection,
 [Experiment Git metadata](experiment-git-metadata.md#effective-settings) defines
@@ -108,7 +113,7 @@ The current `.env.braintrust` allowlist is:
 
 | Variable                       | Purpose                                          |
 | ------------------------------ | ------------------------------------------------ |
-| `BRAINTRUST_API_KEY`           | API key for authentication with Braintrust.      |
+| `BRAINTRUST_API_KEY`           | Braintrust API key or full ingest key URL.       |
 | `BRAINTRUST_APP_URL`           | Base URL for the Braintrust web application.     |
 | `BRAINTRUST_API_URL`           | Base URL for the Braintrust API.                 |
 | `BRAINTRUST_PROJECT`           | Project name for Braintrust logging and tracing. |
@@ -343,10 +348,14 @@ Discovery failures must not crash application setup:
 - Invalid dotenv syntax returns "not found" for that nearest file.
 - Filesystem errors while scanning return "not found".
 
-When an API key is required and discovery returns "not found", the credential
-consumer may raise or return its normal missing API key error. Error messages
-should mention the three supported sources: explicit API key,
-`BRAINTRUST_API_KEY`, and `.env.braintrust`.
+If a required credential is missing, SDKs may raise or return their
+normal missing credential error. The message should mention the `apiKey`
+option, the `BRAINTRUST_API_KEY` environment variable, and its
+`.env.braintrust` fallback where supported.
+
+For login and logging, SDKs must also check `BRAINTRUST_INGEST_KEY` in the
+process environment before reporting a missing credential. The message should
+also mention the `ingestKey` option and `BRAINTRUST_INGEST_KEY`.
 
 When an optional setting is not found in caller options, the process
 environment, or `.env.braintrust`, SDKs should use the normal SDK default.
@@ -387,7 +396,7 @@ SDK tests should cover these cases:
 | `.env.braintrust` value is used                                                     | Process environment remains unchanged                                    |
 | Constructor/setup runs with no immediate API key                                    | Setup succeeds if the SDK defers credential use                          |
 | Export/login/flush later needs a key and `.env.braintrust` key exists               | Operation waits for discovery and uses file key                          |
-| Export/login/flush later needs a key and no key exists                              | Operation fails with missing API key                                     |
+| Login or logging needs a key and no key is configured                               | The error explains how to supply either an API key or an ingest key      |
 | GitHub Actions run and job variables are present                                    | CI provenance contains the available run and job fields                 |
 | A GitHub Actions run URL component is missing or blank                              | The run URL is omitted; other known fields are retained                  |
 | An explicit environment or Braintrust environment override is set                   | Ambient CI run and job details are not added                             |
