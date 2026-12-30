@@ -150,9 +150,15 @@ When exporting an ingest key span as a local parent, SDKs MUST use a project log
 SDKs MUST set `compute_object_metadata_args` to `{"project_name": null, "project_id": null}`.
 Some released SDKs reject exports that omit these fields.
 
-When reading an exported project logs parent, SDKs MUST accept null project fields, empty metadata (`{}`), or missing metadata.
+SDKs MUST accept an exported project logs parent with null project fields, empty metadata (`{}`), or missing metadata.
 SDKs MUST treat all three forms the same and preserve the trace ID and parent span ID.
-An ingest key logger MUST log the child to the key's project.
+SDKs MUST NOT reject the parent or drop rows because it names no project.
+
+If the parent names no project, the SDK MUST log the child to the receiver's configured project.
+This applies to logger methods and global functions that accept a parent, with either an API key or an ingest key.
+For ingest keys, this is the key's project.
+If the receiver has no configured project, the SDK MUST use its default project.
+Child exports MUST identify the receiver's project, except that ingest key exports MUST use the null fields above.
 
 ## Conformance scenarios
 
@@ -177,7 +183,8 @@ An ingest key logger MUST log the child to the key's project.
 | Key A receives 401 without `Retry-After` and the application logs in with key B | Key A pauses for 60 seconds and key B can send immediately. |
 | A span receives a trace and a different project's destination before the first flush | The span keeps the trace ID and parent span ID, logs to the key's project, and propagates no destination. |
 | An SDK exports an ingest key span as a local parent | The project logs export omits `object_id` and the ingest key and sets `compute_object_metadata_args` to `{"project_name": null, "project_id": null}`. |
-| A project logs parent has both project fields set to `null`, an empty `compute_object_metadata_args` object, or no `compute_object_metadata_args` | All three forms preserve the trace ID and parent span ID, and an ingest key logger logs the child to the key's project. |
+| A project logs parent has null project fields, empty metadata (`{}`), or missing metadata | For all three forms, logger methods and global functions preserve the trace ID and parent span ID and log the child to the receiver's configured or default project. |
+| An API key logger configured for project A receives an ingest key span's export | The logger logs the child to project A and the child's export identifies project A. |
 
 # SDK support
 
