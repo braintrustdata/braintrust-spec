@@ -146,7 +146,13 @@ The usual rules for unrelated baggage and W3C `tracestate` still apply.
 A service receiving a valid `traceparent` without a destination MUST continue the trace in its own project.
 An ingest key logger MUST accept a valid `traceparent` without a configured project and MUST ignore any received destination.
 
-SDKs that support exporting a span as a local parent MUST preserve the parent relationship without exporting a project name, project ID, or ingest key.
+When exporting an ingest key span as a local parent, SDKs MUST use a project logs export, preserve the trace and span IDs, and omit `object_id` and the ingest key.
+SDKs MUST set `compute_object_metadata_args` to `{"project_name": null, "project_id": null}`.
+Some released SDKs reject exports that omit these fields.
+
+When reading an exported project logs parent, SDKs MUST accept null project fields, empty metadata (`{}`), or missing metadata.
+SDKs MUST treat all three forms the same and preserve the trace ID and parent span ID.
+An ingest key logger MUST log the child to the key's project.
 
 ## Conformance scenarios
 
@@ -170,6 +176,8 @@ SDKs that support exporting a span as a local parent MUST preserve the parent re
 | Two requests use the same key and receive `Retry-After: 60` at 0 seconds and `Retry-After: 10` at 5 seconds | The SDK drops new batches until 60 seconds after the first response. |
 | Key A receives 401 without `Retry-After` and the application logs in with key B | Key A pauses for 60 seconds and key B can send immediately. |
 | A span receives a trace and a different project's destination before the first flush | The span keeps the trace ID and parent span ID, logs to the key's project, and propagates no destination. |
+| An SDK exports an ingest key span as a local parent | The project logs export omits `object_id` and the ingest key and sets `compute_object_metadata_args` to `{"project_name": null, "project_id": null}`. |
+| A project logs parent has both project fields set to `null`, an empty `compute_object_metadata_args` object, or no `compute_object_metadata_args` | All three forms preserve the trace ID and parent span ID, and an ingest key logger logs the child to the key's project. |
 
 # SDK support
 
