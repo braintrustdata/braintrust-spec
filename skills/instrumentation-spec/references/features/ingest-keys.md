@@ -157,7 +157,7 @@ SDKs MUST NOT reject the parent or drop rows because it names no project.
 If the parent names no project, the SDK MUST log the child to the receiver's configured project.
 This applies to logger methods and global functions that accept a parent, with either an API key or an ingest key.
 For ingest keys, this is the key's project.
-If the receiver has no configured project, the SDK MUST use its default project.
+If the receiver has no configured project, the SDK MUST treat the child like its other spans without a configured project.
 Child exports MUST identify the receiver's project, except that ingest key exports MUST use the null fields above.
 
 ## Conformance scenarios
@@ -183,7 +183,7 @@ Child exports MUST identify the receiver's project, except that ingest key expor
 | Key A receives 401 without `Retry-After` and the application logs in with key B | Key A pauses for 60 seconds and key B can send immediately. |
 | A span receives a trace and a different project's destination before the first flush | The span keeps the trace ID and parent span ID, logs to the key's project, and propagates no destination. |
 | An SDK exports an ingest key span as a local parent | The project logs export omits `object_id` and the ingest key and sets `compute_object_metadata_args` to `{"project_name": null, "project_id": null}`. |
-| A project logs parent has null project fields, empty metadata (`{}`), or missing metadata | For all three forms, logger methods and global functions preserve the trace ID and parent span ID and log the child to the receiver's configured or default project. |
+| A project logs parent has null project fields, empty metadata (`{}`), or missing metadata | For all three forms, logger methods and global functions preserve the trace ID and parent span ID and use the receiver's configured project or, if none is configured, handle the child like other spans without a configured project. |
 | An API key logger configured for project A receives an ingest key span's export | The logger logs the child to project A and the child's export identifies project A. |
 
 # SDK support
