@@ -178,9 +178,9 @@ support:
   sequence-history-reporting:
     dotnet: "partial"
     go: "partial"
-    java: "unknown"
+    java: "partial"
     js: "partial"
-    python: "unknown"
+    python: "partial"
     ruby: "partial"
     rust: "unknown"
 ```

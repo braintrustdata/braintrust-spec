@@ -401,7 +401,7 @@ support:
     go: "n/a"
     java: "n/a"
     js: "no"
-    python: "no"
+    python: "partial"
     ruby: "n/a"
     rust: "n/a"
   ancestor-discovery:

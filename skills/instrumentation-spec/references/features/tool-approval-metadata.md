@@ -139,7 +139,7 @@ support:
     go: "no"
     java: "no"
     js: "yes"
-    python: "no"
+    python: "yes"
     ruby: "no"
     rust: "no"
 ```

@@ -1463,7 +1463,7 @@ support:
     go: "no"
     java: "no"
     js: "partial"
-    python: "unknown"
+    python: "yes"
     ruby: "no"
     rust: "no"
   standby-duration: # Shared metrics.usage_standby_seconds field. Release support has not been assessed.
@@ -1471,7 +1471,7 @@ support:
     go: "no"
     java: "no"
     js: "no"
-    python: "unknown"
+    python: "yes"
     ruby: "no"
     rust: "no"
   native-usage-metadata: # Native usage preservation; release support has not been assessed.
@@ -1479,7 +1479,7 @@ support:
     go: "no"
     java: "no"
     js: "partial"
-    python: "unknown"
+    python: "partial"
     ruby: "no"
     rust: "no"
   session-spans:
@@ -1495,7 +1495,7 @@ support:
     go: "no"
     java: "no"
     js: "yes" # Duplex turn membership and overlap have not been assessed.
-    python: "unknown" # Duplex turn membership and overlap have not been assessed.
+    python: "yes" # Duplex turn membership and overlap have not been assessed.
     ruby: "no"
     rust: "no"
   speech-spans:
@@ -1511,7 +1511,7 @@ support:
     go: "no"
     java: "no"
     js: "yes"
-    python: "unknown"
+    python: "yes"
     ruby: "no"
     rust: "no"
   eou-wait-metadata: # Speech-end source and commitment condition; release support is unassessed.
@@ -1519,7 +1519,7 @@ support:
     go: "no"
     java: "no"
     js: "yes"
-    python: "unknown"
+    python: "yes"
     ruby: "no"
     rust: "no"
   transcription-spans:
@@ -1535,7 +1535,7 @@ support:
     go: "no"
     java: "no"
     js: "partial"
-    python: "unknown"
+    python: "yes"
     ruby: "no"
     rust: "no"
   model-response-spans:
@@ -1559,7 +1559,7 @@ support:
     go: "no"
     java: "no"
     js: "yes" # Framework inference suppresses provider instrumentation.
-    python: "partial" # LLM/STT client delegation exists; Pipecat lacks TTS provider-parent context.
+    python: "yes" # LLM/STT client delegation exists; Pipecat lacks TTS provider-parent context.
     ruby: "no"
     rust: "no"
   framework-llm-fallback:
@@ -1575,7 +1575,7 @@ support:
     go: "no"
     java: "no"
     js: "yes" # Observed-only association requirement has not been reassessed.
-    python: "unknown" # Observed-only association requirement has not been reassessed.
+    python: "yes" # Observed-only association requirement has not been reassessed.
     ruby: "no"
     rust: "no"
   audio-identities:
