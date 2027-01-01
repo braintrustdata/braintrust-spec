@@ -170,7 +170,7 @@ providers: [openai, anthropic, google, bedrock]
 support:
   requested-service-tier:
     dotnet: "no"
-    go: "no"
+    go: "partial"
     java: "no"
     js: "yes"
     python: "yes"
@@ -178,7 +178,7 @@ support:
     rust: "no"
   served-service-tier:
     dotnet: "no"
-    go: "no"
+    go: "partial"
     java: "no"
     js: "yes"
     python: "yes"

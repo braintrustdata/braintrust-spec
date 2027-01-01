@@ -210,7 +210,7 @@ support:
     go: "no"
     java: "no"
     js: "yes"
-    python: "unknown"
+    python: "yes"
     ruby: "no"
     rust: "no"
   prompt-completion-tokens:
@@ -250,7 +250,7 @@ support:
     go: "no"
     java: "no"
     js: "no"
-    python: "unknown"
+    python: "no"
     ruby: "no"
     rust: "no"
 ```

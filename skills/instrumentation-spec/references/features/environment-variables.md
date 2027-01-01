@@ -411,11 +411,11 @@ support:
     ruby: "partial"
     rust: "yes"
   ci-run-provenance:
-    dotnet: "unknown"
-    go: "unknown"
-    java: "unknown"
-    js: "unknown"
-    python: "unknown"
-    ruby: "unknown"
-    rust: "unknown"
+    dotnet: "no"
+    go: "no"
+    java: "no"
+    js: "no"
+    python: "no"
+    ruby: "no"
+    rust: "no"
 ```
